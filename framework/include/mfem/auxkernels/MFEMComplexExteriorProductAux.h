@@ -12,9 +12,15 @@
 #pragma once
 
 #include "MFEMComplexAuxKernel.h"
+#include "MFEMAuxProjection.h"
 
 /**
- * Project \f$ s \vec u \wedge \vec v* \f$ onto a complex vector MFEM auxvariable.
+ * Project \f$ s k \vec u \wedge \vec v* \f$ onto a complex vector MFEM auxvariable, where s is
+ * a complex constant and k a real scalar coefficient.
+ *
+ * The result is either interpolated at the nodes of the target space or, as an L2 projection,
+ * found by solving the mass system of each element, which preserves its integral over every
+ * element, as a density needs.
  *
  * Notes:
  *  - Enforces 3D: all involved vdim must be 3.
@@ -35,6 +41,9 @@ protected:
   /// Scaling factor applied on the resulting field
   const std::complex<mfem::real_t> _scale_factor;
 
+  /// Interpolation or L2 projection onto the auxvariable
+  const Moose::MFEM::AuxProjection _projection;
+
   /// Coefficient wrappers
   mfem::VectorCoefficient & _u_coef_real;
   mfem::VectorCoefficient & _u_coef_imag;
@@ -46,9 +55,16 @@ protected:
   mfem::VectorCrossProductCoefficient _cross_ui_vr;
   mfem::VectorCrossProductCoefficient _cross_ui_vi;
 
-  ///Final coefficient that sums the crossproduct terms
-  mfem::VectorSumCoefficient _final_coef_real;
-  mfem::VectorSumCoefficient _final_coef_imag;
+  /// Coefficients that sum the cross product terms
+  mfem::VectorSumCoefficient _sum_coef_real;
+  mfem::VectorSumCoefficient _sum_coef_imag;
+
+  /// Real scalar coefficient k scaling the exterior product
+  mfem::Coefficient & _coef;
+
+  /// Final coefficients, the exterior product scaled by k
+  mfem::ScalarVectorProductCoefficient _final_coef_real;
+  mfem::ScalarVectorProductCoefficient _final_coef_imag;
 };
 
 #endif // MOOSE_MFEM_ENABLED

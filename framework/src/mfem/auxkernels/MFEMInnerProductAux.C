@@ -23,11 +23,17 @@ MFEMInnerProductAux::validParams()
   params.addRequiredParam<MFEMVectorCoefficientName>("second_source_vec", "Vector coefficient");
   params.addParam<MFEMScalarCoefficientName>(
       "coefficient", "1.", "Name of scalar coefficient s to scale the inner product by");
+  params += Moose::MFEM::AuxProjection::validParams();
   return params;
 }
 
 MFEMInnerProductAux::MFEMInnerProductAux(const InputParameters & parameters)
   : MFEMAuxKernel(parameters),
+    _projection(*this,
+                {Moose::MFEM::AuxProjection::sourceOrder(
+                     getMFEMProblem(), getParam<MFEMVectorCoefficientName>("first_source_vec")),
+                 Moose::MFEM::AuxProjection::sourceOrder(
+                     getMFEMProblem(), getParam<MFEMVectorCoefficientName>("second_source_vec"))}),
     _inner(getVectorCoefficient("first_source_vec"), getVectorCoefficient("second_source_vec")),
     _scaled_inner(getScalarCoefficient("coefficient"), _inner)
 {
@@ -47,7 +53,7 @@ MFEMInnerProductAux::MFEMInnerProductAux(const InputParameters & parameters)
 void
 MFEMInnerProductAux::execute()
 {
-  _result_var.ProjectCoefficient(_scaled_inner);
+  _projection.project(_scaled_inner, _result_var);
 }
 
 #endif // MOOSE_MFEM_ENABLED

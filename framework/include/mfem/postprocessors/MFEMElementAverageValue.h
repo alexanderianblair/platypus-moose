@@ -15,7 +15,7 @@
 #include "MFEMBlockRestrictable.h"
 
 /**
- * Computes the volumetric average of a scalar MFEM variable over the mesh or
+ * Computes the volumetric average, or the integral, of a scalar MFEM variable over the mesh or
  * a subset of subdomains.
  */
 class MFEMElementAverageValue : public MFEMPostprocessor, public MFEMBlockRestrictable
@@ -37,7 +37,9 @@ private:
   mfem::ConstantCoefficient _one;
   /// Linear form used to accumulate the integral of the variable over elements
   mfem::ParLinearForm _lf;
-  /// Cached computed average value returned by getValue()
+  /// Whether to return the integral rather than the average
+  const bool _integral;
+  /// Cached computed value returned by getValue()
   mfem::real_t _value{0};
 };
 

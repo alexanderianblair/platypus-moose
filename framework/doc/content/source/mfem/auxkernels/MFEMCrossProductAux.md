@@ -13,6 +13,8 @@ s \vec u \times \vec v
 where $\vec u$ and $\vec v$ are the two vector fields and $s$ is an optional
 scaling coefficient.
 
+!include mfem/mfem_aux_projection.md
+
 ## Example Input File Syntax
 
 !listing mfem/auxkernels/crossproduct.i block=/AuxKernels

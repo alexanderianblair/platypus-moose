@@ -13,9 +13,15 @@ s \vec u \cdot \vec v
 where $\vec u$ and $\vec v$ are the two vector fields and $s$ is an optional
 scaling coefficient.
 
+!include mfem/mfem_aux_projection.md
+
 ## Example Input File Syntax
 
 !listing mfem/kernels/curlcurl.i block=/AuxKernels
+
+with an L2 projection:
+
+!listing test/tests/mfem/auxkernels/product_projection.i block=AuxKernels
 
 !syntax parameters /AuxKernels/MFEMInnerProductAux
 

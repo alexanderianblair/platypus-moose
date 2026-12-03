@@ -46,6 +46,54 @@
     recover = false
     restep = false
   []
+  [MFEMProductAuxProjection]
+    requirement = 'The system shall have the ability to project products of real and of complex '
+                  'vector variables, scaled by scalar coefficients, onto MFEM L2 auxvariables'
+    design = 'MFEMInnerProductAux.md MFEMCrossProductAux.md MFEMComplexInnerProductAux.md '
+             'MFEMComplexExteriorProductAux.md MFEMElementAverageValue.md '
+             'MFEMComplexElementAverageValue.md'
+    issues = '#31613'
+    [projections]
+      type = CSVDiff
+      input = product_projection.i
+      csvdiff = 'OutputData/ProductProjection.csv'
+      detail = 'by interpolation at the nodes of the target space and by an L2 projection '
+               'preserving their integrals over each element, with the integrals and averages of '
+               'the results over the mesh,'
+      capabilities = 'mfem'
+      compute_devices = 'cpu cuda'
+      recover = false
+      restep = false
+    []
+    [high_order_target]
+      # With constant sources, the product lies in the cubic target space, where interpolation is
+      # exact and the L2 projection must reproduce it. The quadrature order the product alone needs
+      # would leave the cubic mass matrix of a tetrahedron singular.
+      type = CSVDiff
+      input = product_projection.i
+      cli_args = 'Mesh/file=../mesh/beam-tet.mesh FESpaces/L2VectorFESpace/fec_order=CONSTANT '
+                 'FESpaces/L2FESpace/fec_order=THIRD '
+                 'Postprocessors/InnerProjectedError/function=inner_interpolated '
+                 'Outputs/show=InnerProjectedError '
+                 'Outputs/file_base=OutputData/ProductProjectionHighOrder'
+      csvdiff = 'OutputData/ProductProjectionHighOrder.csv'
+      detail = 'by an L2 projection onto a space of higher order than the product, integrating the '
+               'mass matrix of each element exactly, and'
+      capabilities = 'mfem'
+      compute_devices = 'cpu cuda'
+      recover = false
+      restep = false
+    []
+    [quadrature_order_needs_l2]
+      type = RunException
+      input = product_projection.i
+      cli_args = 'AuxKernels/inner_interpolate/quadrature_order=4'
+      expect_err = 'Only the \'l2\' projection uses a quadrature rule.'
+      detail = 'shall report an error if a quadrature order is given for an interpolation.'
+      capabilities = 'mfem'
+      compute_devices = 'cpu'
+    []
+  []
   [MFEMCrossProductAux]
     type = CSVDiff
     input = crossproduct.i

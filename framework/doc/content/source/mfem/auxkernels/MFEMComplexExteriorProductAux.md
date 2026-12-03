@@ -8,10 +8,17 @@ AuxKernel for calculating the exterior product of two complex vector fields and 
 the result onto an MFEM auxiliary variable in an L2 complex vector finite element space.
 
 !equation
-s \vec u \wedge \vec v*
+s k \vec u \wedge \vec v*
 
-where $\vec u$ and $\vec v$ are the two complex vector fields and $s$ is an optional
-complex scaling coefficient.
+where $\vec u$ and $\vec v$ are the two complex vector fields, $s$ is an optional
+complex scaling constant and $k$ an optional real scalar coefficient, such as a material property
+that differs between subdomains.
+
+!include mfem/mfem_aux_projection.md
+
+## Example Input File Syntax
+
+!listing test/tests/mfem/auxkernels/product_projection.i block=AuxKernels
 
 ## Input File Syntax
 

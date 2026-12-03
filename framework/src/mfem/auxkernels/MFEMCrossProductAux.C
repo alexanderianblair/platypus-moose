@@ -23,11 +23,17 @@ MFEMCrossProductAux::validParams()
   params.addRequiredParam<MFEMVectorCoefficientName>("second_source_vec", "Vector coeff (3D)");
   params.addParam<MFEMScalarCoefficientName>(
       "coefficient", "1.", "Name of scalar coefficient s to scale the cross product by");
+  params += Moose::MFEM::AuxProjection::validParams();
   return params;
 }
 
 MFEMCrossProductAux::MFEMCrossProductAux(const InputParameters & parameters)
   : MFEMAuxKernel(parameters),
+    _projection(*this,
+                {Moose::MFEM::AuxProjection::sourceOrder(
+                     getMFEMProblem(), getParam<MFEMVectorCoefficientName>("first_source_vec")),
+                 Moose::MFEM::AuxProjection::sourceOrder(
+                     getMFEMProblem(), getParam<MFEMVectorCoefficientName>("second_source_vec"))}),
     _cross(getVectorCoefficient("first_source_vec"), getVectorCoefficient("second_source_vec")),
     _scaled_cross(getScalarCoefficient("coefficient"), _cross)
 {
@@ -47,7 +53,7 @@ MFEMCrossProductAux::MFEMCrossProductAux(const InputParameters & parameters)
 void
 MFEMCrossProductAux::execute()
 {
-  _result_var.ProjectCoefficient(_scaled_cross);
+  _projection.project(_scaled_cross, _result_var);
 }
 
 #endif // MOOSE_MFEM_ENABLED

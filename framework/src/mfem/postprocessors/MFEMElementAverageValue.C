@@ -21,7 +21,10 @@ MFEMElementAverageValue::validParams()
   params += MFEMBlockRestrictable::validParams();
   MFEMExecutedObject::addRequiredDependencyParam<VariableName>(
       params, "variable", "Name of the scalar variable to average.");
-  params.addClassDescription("Computes the volumetric average of a scalar MFEM variable.");
+  params.addClassDescription(
+      "Computes the volumetric average, or the integral, of a scalar MFEM variable.");
+  params.addParam<bool>(
+      "integral", false, "Whether to return the integral of the variable rather than its average.");
   return params;
 }
 
@@ -31,7 +34,8 @@ MFEMElementAverageValue::MFEMElementAverageValue(const InputParameters & paramet
                           getMFEMProblem().getMFEMVariableMesh(getParam<VariableName>("variable"))),
     _var(*getMFEMProblem().getGridFunction(getParam<VariableName>("variable"))),
     _one(1.0),
-    _lf(_var.ParFESpace())
+    _lf(_var.ParFESpace()),
+    _integral(getParam<bool>("integral"))
 {
   if (isSubdomainRestricted())
     _lf.AddDomainIntegrator(new mfem::DomainLFIntegrator(_one), getSubdomainMarkers());
@@ -45,6 +49,11 @@ MFEMElementAverageValue::execute()
   _lf.Assemble();
 
   const mfem::real_t integral = _lf(_var);
+  if (_integral)
+  {
+    _value = integral;
+    return;
+  }
 
   // Compute the volume of the domain (or restricted subdomains) by integrating
   // the constant 1 projected onto the variable's FE space.

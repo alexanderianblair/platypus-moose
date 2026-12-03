@@ -12,9 +12,14 @@
 #pragma once
 
 #include "MFEMAuxKernel.h"
+#include "MFEMAuxProjection.h"
 
 /**
  * Project \f$ s \vec u \times \vec v \f$ onto a vector MFEM auxvariable.
+ *
+ * The result is either interpolated at the nodes of the target space or, as an L2 projection,
+ * found by solving the mass system of each element, which preserves its integral over every
+ * element, as a density needs.
  *
  * Notes:
  *  - Enforces 3D: all involved vdim must be 3.
@@ -32,6 +37,9 @@ public:
   void execute() override;
 
 protected:
+  /// Interpolation or L2 projection onto the auxvariable
+  const Moose::MFEM::AuxProjection _projection;
+
   /// Cross product coefficient
   mfem::VectorCrossProductCoefficient _cross;
 
