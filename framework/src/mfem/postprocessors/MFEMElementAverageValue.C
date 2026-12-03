@@ -10,64 +10,34 @@
 #ifdef MOOSE_MFEM_ENABLED
 
 #include "MFEMElementAverageValue.h"
-#include "MFEMProblem.h"
 
 registerMooseObject("MooseApp", MFEMElementAverageValue);
 
 InputParameters
 MFEMElementAverageValue::validParams()
 {
-  InputParameters params = MFEMPostprocessor::validParams();
-  params += MFEMBlockRestrictable::validParams();
-  MFEMExecutedObject::addRequiredDependencyParam<VariableName>(
-      params, "variable", "Name of the scalar variable to average.");
-  params.addClassDescription(
-      "Computes the volumetric average, or the integral, of a scalar MFEM variable.");
-  params.addParam<bool>(
-      "integral", false, "Whether to return the integral of the variable rather than its average.");
+  InputParameters params = MFEMElementIntegralVariablePostprocessor::validParams();
+  params.setDocString("variable", "Name of the scalar variable to average.");
+  params.addClassDescription("Computes the volumetric average of a scalar MFEM variable.");
   return params;
 }
 
 MFEMElementAverageValue::MFEMElementAverageValue(const InputParameters & parameters)
-  : MFEMPostprocessor(parameters),
-    MFEMBlockRestrictable(parameters,
-                          getMFEMProblem().getMFEMVariableMesh(getParam<VariableName>("variable"))),
-    _var(*getMFEMProblem().getGridFunction(getParam<VariableName>("variable"))),
-    _one(1.0),
-    _lf(_var.ParFESpace()),
-    _integral(getParam<bool>("integral"))
+  : MFEMElementIntegralVariablePostprocessor(parameters)
 {
-  if (isSubdomainRestricted())
-    _lf.AddDomainIntegrator(new mfem::DomainLFIntegrator(_one), getSubdomainMarkers());
-  else
-    _lf.AddDomainIntegrator(new mfem::DomainLFIntegrator(_one));
 }
 
 void
 MFEMElementAverageValue::execute()
 {
-  _lf.Assemble();
-
-  const mfem::real_t integral = _lf(_var);
-  if (_integral)
-  {
-    _value = integral;
-    return;
-  }
-
-  // Compute the volume of the domain (or restricted subdomains) by integrating
-  // the constant 1 projected onto the variable's FE space.
-  mfem::ParGridFunction ones(_var.ParFESpace());
-  ones.ProjectCoefficient(_one);
-  const mfem::real_t volume = _lf(ones);
-
-  _value = integral / volume;
+  MFEMElementIntegralVariablePostprocessor::execute();
+  _volume = volume();
 }
 
 PostprocessorValue
 MFEMElementAverageValue::getValue() const
 {
-  return _value;
+  return MFEMElementIntegralVariablePostprocessor::getValue() / _volume;
 }
 
 #endif

@@ -24,19 +24,25 @@ MFEMVectorProjectionAux::validParams()
                                                      "Name of the vector coefficient to project.");
   params.addParam<MFEMScalarCoefficientName>(
       "coefficient", "1.", "Name of the scalar coefficient k to scale the vector coefficient by.");
+  params += Moose::MFEM::AuxProjection::validParams();
   return params;
 }
 
 MFEMVectorProjectionAux::MFEMVectorProjectionAux(const InputParameters & parameters)
   : MFEMAuxKernel(parameters),
-    _vec_coef(getScalarCoefficient("coefficient"), getVectorCoefficient("vector_coefficient"))
+    _vec_coef(getScalarCoefficient("coefficient"), getVectorCoefficient("vector_coefficient")),
+    _projection(
+        *this,
+        *_result_var.ParFESpace(),
+        {Moose::MFEM::AuxProjection::CoefficientOrder(getScalarCoefficient("coefficient")),
+         Moose::MFEM::AuxProjection::CoefficientOrder(getVectorCoefficient("vector_coefficient"))})
 {
 }
 
 void
 MFEMVectorProjectionAux::execute()
 {
-  _result_var.ProjectCoefficient(_vec_coef);
+  _projection.Project(_vec_coef, _result_var);
 }
 
 #endif

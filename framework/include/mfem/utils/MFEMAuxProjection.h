@@ -16,19 +16,20 @@
 #include "mfem.hpp"
 #include "libmesh/restore_warnings.h"
 
-#include <string>
+#include <optional>
+#include <utility>
 #include <vector>
 
 class MooseObject;
-class MFEMProblem;
 
 namespace Moose::MFEM
 {
 /**
- * Projection of a coefficient onto an auxvariable in an L2 space, either by interpolation at the
- * nodes of the space or by an L2 projection, which solves the mass system of each element and so
- * preserves the integral of the coefficient over every element. Holds the parameters choosing
- * between the two, for the auxkernels that offer the choice.
+ * Projection of a coefficient onto an auxvariable, either by interpolation, which sets the degrees
+ * of freedom of the auxvariable from values of the coefficient, or, onto an L2 (not L2Int) space,
+ * by an L2 projection, which solves the mass system of each element and so preserves the integral
+ * of the coefficient over every element to the accuracy of the quadrature rule. Holds the
+ * parameters choosing between the two, for the auxkernels that offer the choice.
  */
 class AuxProjection
 {
@@ -38,42 +39,52 @@ public:
 
   /**
    * @param object the auxkernel holding the parameters
-   * @param source_orders the polynomial orders of the fields multiplied together in the projected
-   * coefficients, negative where unknown (see sourceOrder)
+   * @param fespace the space of the auxvariable
+   * @param factor_orders the polynomial orders, within an element, of the factors of the
+   * projected coefficients (see CoefficientOrder)
    */
-  AuxProjection(const MooseObject & object, const std::vector<int> & source_orders);
+  AuxProjection(const MooseObject & object,
+                const mfem::ParFiniteElementSpace & fespace,
+                const std::vector<int> & factor_orders);
 
-  /// Project onto a scalar L2 gridfunction
-  void project(mfem::Coefficient & coef, mfem::ParGridFunction & gf) const;
-  /// Project onto a vector L2 gridfunction
-  void project(mfem::VectorCoefficient & coef, mfem::ParGridFunction & gf) const;
-  /// Project onto a complex scalar L2 gridfunction
-  void project(mfem::Coefficient & coef_real,
+  /// Project onto a real gridfunction
+  void Project(mfem::Coefficient & coef, mfem::ParGridFunction & gf) const;
+  void Project(mfem::VectorCoefficient & coef, mfem::ParGridFunction & gf) const;
+  /// Project the real and imaginary parts onto a complex gridfunction
+  void Project(mfem::Coefficient & coef_real,
                mfem::Coefficient & coef_imag,
                mfem::ParComplexGridFunction & gf) const;
-  /// Project onto a complex vector L2 gridfunction
-  void project(mfem::VectorCoefficient & coef_real,
+  void Project(mfem::VectorCoefficient & coef_real,
                mfem::VectorCoefficient & coef_imag,
                mfem::ParComplexGridFunction & gf) const;
 
-  /// The maximum element order of the real or complex variable called name, or -1 if there is none
-  static int sourceOrder(MFEMProblem & problem, const std::string & name);
+  /**
+   * The polynomial order of a coefficient within an element, for choosing a quadrature rule: that
+   * of the finite element space of a gridfunction, or of the gridfunction differentiated, zero for
+   * a constant, and two for any other coefficient
+   */
+  static int CoefficientOrder(const mfem::Coefficient & coef);
+  static int CoefficientOrder(const mfem::VectorCoefficient & coef);
 
 private:
   /// Order of the quadrature rule of the L2 projection on an element
-  int quadratureOrder(const mfem::FiniteElement & fe,
+  int QuadratureOrder(const mfem::FiniteElement & fe,
                       const mfem::ElementTransformation & trans) const;
 
-  /// L2 projections, of one or of several components sharing the element mass matrix
-  void projectL2(mfem::Coefficient & coef, mfem::ParGridFunction & gf) const;
-  void projectL2(mfem::VectorCoefficient & coef, mfem::ParGridFunction & gf) const;
+  /// L2 projections of coefficients onto gridfunctions of the same L2 space, sharing the element
+  /// mass matrices
+  template <typename Coef>
+  void ProjectL2(const std::vector<std::pair<Coef *, mfem::ParGridFunction *>> & projections) const;
+
+  /// The auxkernel holding the parameters, for error messages
+  const MooseObject & _object;
 
   /// Whether to L2 project rather than interpolate
   const bool _l2;
-  /// User-given quadrature order, or negative to choose it from the orders of the FE spaces
-  const int _quadrature_order;
-  /// Polynomial orders of the source fields, negative where unknown
-  const std::vector<int> _source_orders;
+  /// User-given quadrature order, if any
+  const std::optional<unsigned int> _quadrature_order;
+  /// Polynomial orders of the factors of the projected coefficients
+  const std::vector<int> _factor_orders;
 };
 }
 

@@ -29,6 +29,7 @@ MFEMComplexVectorProjectionAux::validParams()
       "coefficient",
       "1.",
       "Name of the real scalar coefficient k to scale both parts of the vector coefficient by.");
+  params += Moose::MFEM::AuxProjection::validParams();
   return params;
 }
 
@@ -37,14 +38,22 @@ MFEMComplexVectorProjectionAux::MFEMComplexVectorProjectionAux(const InputParame
     _vec_coef_real(getScalarCoefficient("coefficient"),
                    getVectorCoefficient("vector_coefficient_real")),
     _vec_coef_imag(getScalarCoefficient("coefficient"),
-                   getVectorCoefficient("vector_coefficient_imag"))
+                   getVectorCoefficient("vector_coefficient_imag")),
+    // The real and imaginary parts are projected with one quadrature rule
+    _projection(*this,
+                *_result_var.ParFESpace(),
+                {Moose::MFEM::AuxProjection::CoefficientOrder(getScalarCoefficient("coefficient")),
+                 std::max(Moose::MFEM::AuxProjection::CoefficientOrder(
+                              getVectorCoefficient("vector_coefficient_real")),
+                          Moose::MFEM::AuxProjection::CoefficientOrder(
+                              getVectorCoefficient("vector_coefficient_imag")))})
 {
 }
 
 void
 MFEMComplexVectorProjectionAux::execute()
 {
-  _result_var.ProjectCoefficient(_vec_coef_real, _vec_coef_imag);
+  _projection.Project(_vec_coef_real, _vec_coef_imag, _result_var);
 }
 
 #endif

@@ -12,6 +12,7 @@
 #pragma once
 
 #include "MFEMComplexAuxKernel.h"
+#include "MFEMAuxProjection.h"
 
 /**
  * Projects a scalar coefficient onto a scalar-valued auxvariable.
@@ -32,6 +33,8 @@ protected:
   mfem::Coefficient & _coef_real;
   /// Reference to source coefficient for the imaginary part
   mfem::Coefficient & _coef_imag;
+  /// Interpolation or L2 projection onto the auxvariable
+  const Moose::MFEM::AuxProjection _projection;
 };
 
 #endif

@@ -12,6 +12,7 @@
 #pragma once
 
 #include "MFEMAuxKernel.h"
+#include "MFEMAuxProjection.h"
 
 /**
  * Projects a vector coefficient, optionally scaled by a scalar coefficient, onto a vector-valued
@@ -31,6 +32,8 @@ public:
 protected:
   /// Product of the scalar and vector source coefficients.
   mfem::ScalarVectorProductCoefficient _vec_coef;
+  /// Interpolation or L2 projection onto the auxvariable
+  const Moose::MFEM::AuxProjection _projection;
 };
 
 #endif

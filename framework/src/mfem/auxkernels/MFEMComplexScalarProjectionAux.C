@@ -23,20 +23,26 @@ MFEMComplexScalarProjectionAux::validParams()
       "coefficient_real", "Name of the real part of the scalar coefficient to project.");
   params.addRequiredParam<MFEMScalarCoefficientName>(
       "coefficient_imag", "Name of the imaginary part of the scalar coefficient to project.");
+  params += Moose::MFEM::AuxProjection::validParams();
   return params;
 }
 
 MFEMComplexScalarProjectionAux::MFEMComplexScalarProjectionAux(const InputParameters & parameters)
   : MFEMComplexAuxKernel(parameters),
     _coef_real(getScalarCoefficient("coefficient_real")),
-    _coef_imag(getScalarCoefficient("coefficient_imag"))
+    _coef_imag(getScalarCoefficient("coefficient_imag")),
+    // The real and imaginary parts are projected with one quadrature rule
+    _projection(*this,
+                *_result_var.ParFESpace(),
+                {std::max(Moose::MFEM::AuxProjection::CoefficientOrder(_coef_real),
+                          Moose::MFEM::AuxProjection::CoefficientOrder(_coef_imag))})
 {
 }
 
 void
 MFEMComplexScalarProjectionAux::execute()
 {
-  _result_var.ProjectCoefficient(_coef_real, _coef_imag);
+  _projection.Project(_coef_real, _coef_imag, _result_var);
 }
 
 #endif

@@ -15,11 +15,12 @@
 #include "MFEMAuxProjection.h"
 
 /**
- * Project \f$ s \vec u \cdot \vec v \f$ onto a scalar MFEM auxvariable.
+ * Project \f$ k \vec u \cdot \vec v \f$ onto a scalar MFEM auxvariable, where k is a scalar
+ * coefficient.
  *
  * The result is either interpolated at the nodes of the target space or, as an L2 projection,
  * found by solving the mass system of each element, which preserves its integral over every
- * element, as a density needs.
+ * element, to the accuracy of the quadrature rule, as a density needs.
  *
  * Notes:
  *  - The target variable's FE Space must be L2.
@@ -36,14 +37,14 @@ public:
   void execute() override;
 
 protected:
-  /// Interpolation or L2 projection onto the auxvariable
-  const Moose::MFEM::AuxProjection _projection;
-
   /// Inner product coefficient
   mfem::InnerProductCoefficient _inner;
 
   /// Final coefficient that applies a scaling factor to the inner product
   mfem::ProductCoefficient _scaled_inner;
+
+  /// Interpolation or L2 projection onto the auxvariable
+  const Moose::MFEM::AuxProjection _projection;
 };
 
 #endif // MOOSE_MFEM_ENABLED

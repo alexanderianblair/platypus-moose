@@ -19,6 +19,8 @@ Note that [MFEMGradAux.md] and [MFEMCurlAux.md] should be preferred over project
 coefficients representing the gradient of scalar variables and curl of vector variables respectively
 where available for performance reasons.
 
+!include mfem/mfem_aux_projection.md
+
 ## Example Input File Syntax
 
 !listing mfem/auxkernels/projection.i block=/AuxKernels
@@ -27,6 +29,10 @@ Scaling of the projected vector coefficient by scalar coefficients, including on
 of a postprocessor, is shown below:
 
 !listing test/tests/mfem/auxkernels/scaledvector.i block=AuxKernels
+
+with an L2 projection:
+
+!listing test/tests/mfem/auxkernels/coefficient_projection.i block=AuxKernels/vector_project
 
 !syntax parameters /AuxKernels/MFEMVectorProjectionAux
 

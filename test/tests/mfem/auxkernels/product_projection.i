@@ -1,7 +1,8 @@
 # Checks the interpolation and the L2 projection of the products of vector fields made by
 # MFEMInnerProductAux, MFEMCrossProductAux, MFEMComplexInnerProductAux and
 # MFEMComplexExteriorProductAux onto piecewise constant spaces, together with the integrals and
-# averages of MFEMElementAverageValue and MFEMComplexElementAverageValue.
+# averages of MFEMElementIntegralVariablePostprocessor, MFEMElementAverageValue,
+# MFEMComplexElementIntegralVariablePostprocessor and MFEMComplexElementAverageValue.
 #
 # The mesh is the beam [0,8]x[0,1]x[0,1] of eight unit hexahedra, element k spanning k <= x <= k+1.
 # Interpolation takes the value of a product at the centre of each element, and the L2 projection
@@ -12,7 +13,12 @@
 #
 # Over the whole beam, the integral of the complex inner product below, (x^2 + 1)(1 + y)/2, is
 # 134, which the L2 projection preserves; interpolation gives the midpoint rule, 133.5. Its
-# average is 134/8 = 16.75. Without the factor of 1/2, the real inner product integrates to 268.
+# average is 134/8 = 16.75; over block 2, x >= 4, it integrates to 115 and averages 115/4 = 28.75.
+# Without the factor of 1/2, the real inner product integrates to 268 and averages 33.5.
+#
+# The complex inner product u.w* = x - i x^2 has an imaginary part whose mean differs from its centre
+# value, and its scale factor i/2 swaps the parts, so that the L2 projection of each part, and the
+# scaling, are checked.
 
 [Mesh]
   type = MFEMFileMesh
@@ -68,6 +74,10 @@
     type = MFEMComplexVariable
     fespace = L2VectorFESpace
   []
+  [w] # (1, 0, 0) + i (x, 0, 0)
+    type = MFEMComplexVariable
+    fespace = L2VectorFESpace
+  []
   [inner_interpolated]
     type = MFEMVariable
     fespace = L2FESpace
@@ -89,6 +99,10 @@
     fespace = L2FESpace
   []
   [complex_inner_projected]
+    type = MFEMComplexVariable
+    fespace = L2FESpace
+  []
+  [complex_inner_uw_projected]
     type = MFEMComplexVariable
     fespace = L2FESpace
   []
@@ -145,6 +159,18 @@
     expression_y = '0'
     expression_z = '1'
   []
+  [w_real_function]
+    type = ParsedVectorFunction
+    expression_x = '1'
+    expression_y = '0'
+    expression_z = '0'
+  []
+  [w_imag_function]
+    type = ParsedVectorFunction
+    expression_x = 'x'
+    expression_y = '0'
+    expression_z = '0'
+  []
   [weight]
     type = ParsedFunction
     expression = '1 + y'
@@ -157,6 +183,15 @@
   [inner_mean]
     type = ParsedFunction
     expression = '1.5 * (floor(x)^2 + floor(x) + 1/3 + 1)'
+  []
+  # u.w* = x - i x^2, scaled by i (1 + y)/2
+  [complex_inner_uw_real_mean]
+    type = ParsedFunction
+    expression = '0.75 * (floor(x)^2 + floor(x) + 1/3)'
+  []
+  [complex_inner_uw_imag_mean]
+    type = ParsedFunction
+    expression = '0.75 * (floor(x) + 0.5)'
   []
   # b x c = (0, -x, x^2), scaled by 1 + y
   [cross_centre]
@@ -223,6 +258,12 @@
     vector_coefficient_real = v_real_function
     vector_coefficient_imag = v_imag_function
   []
+  [set_w]
+    type = MFEMComplexVectorProjectionAux
+    variable = w
+    vector_coefficient_real = w_real_function
+    vector_coefficient_imag = w_imag_function
+  []
   [inner_interpolate]
     type = MFEMInnerProductAux
     variable = inner_interpolated
@@ -270,6 +311,16 @@
     scale_factor_real = 0.5
     projection = l2
   []
+  [complex_inner_uw_project]
+    type = MFEMComplexInnerProductAux
+    variable = complex_inner_uw_projected
+    first_source_vec = u
+    second_source_vec = w
+    coefficient = weight
+    scale_factor_real = 0
+    scale_factor_imag = 0.5
+    projection = l2
+  []
   [exterior_interpolate]
     type = MFEMComplexExteriorProductAux
     variable = exterior_interpolated
@@ -310,6 +361,12 @@
     variable = cross_projected
     function = cross_mean
   []
+  [ComplexInnerUWProjectedError]
+    type = MFEMComplexL2Error
+    variable = complex_inner_uw_projected
+    function_real = complex_inner_uw_real_mean
+    function_imag = complex_inner_uw_imag_mean
+  []
   [ExteriorInterpolatedError]
     type = MFEMComplexVectorL2Error
     variable = exterior_interpolated
@@ -323,29 +380,34 @@
     function_imag = exterior_imag
   []
   [InnerProjectedIntegral] # 268
+    type = MFEMElementIntegralVariablePostprocessor
+    variable = inner_projected
+  []
+  [InnerProjectedAverage] # 33.5
     type = MFEMElementAverageValue
     variable = inner_projected
-    integral = true
   []
   [ComplexInnerInterpolatedIntegral] # 133.5
-    type = MFEMComplexElementAverageValue
+    type = MFEMComplexElementIntegralVariablePostprocessor
     variable = complex_inner_interpolated
-    integral = true
   []
   [ComplexInnerProjectedIntegral] # 134
-    type = MFEMComplexElementAverageValue
+    type = MFEMComplexElementIntegralVariablePostprocessor
     variable = complex_inner_projected
-    integral = true
+  []
+  [ComplexInnerProjectedImagIntegral] # 0
+    type = MFEMComplexElementIntegralVariablePostprocessor
+    variable = complex_inner_projected
+    part = imag
   []
   [ComplexInnerProjectedAverage] # 16.75
     type = MFEMComplexElementAverageValue
     variable = complex_inner_projected
   []
-  [ComplexInnerProjectedImagIntegral] # 0
+  [ComplexInnerProjectedBlockAverage] # 28.75
     type = MFEMComplexElementAverageValue
     variable = complex_inner_projected
-    part = imag
-    integral = true
+    block = 2
   []
 []
 

@@ -18,7 +18,7 @@ that differs between subdomains.
 
 ## Example Input File Syntax
 
-!listing test/tests/mfem/auxkernels/product_projection.i block=AuxKernels
+!listing test/tests/mfem/auxkernels/product_projection.i block=AuxKernels/complex_inner_project
 
 ## Input File Syntax
 

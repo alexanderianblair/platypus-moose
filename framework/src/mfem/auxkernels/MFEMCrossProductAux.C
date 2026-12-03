@@ -18,24 +18,25 @@ InputParameters
 MFEMCrossProductAux::validParams()
 {
   InputParameters params = MFEMAuxKernel::validParams();
-  params.addClassDescription("Projects $s \\vec u \\times \\vec v$ onto a vector MFEM auxvariable");
+  params.addClassDescription("Projects $k \\vec u \\times \\vec v$ onto a vector MFEM auxvariable");
   params.addRequiredParam<MFEMVectorCoefficientName>("first_source_vec", "Vector coeff (3D)");
   params.addRequiredParam<MFEMVectorCoefficientName>("second_source_vec", "Vector coeff (3D)");
   params.addParam<MFEMScalarCoefficientName>(
-      "coefficient", "1.", "Name of scalar coefficient s to scale the cross product by");
+      "coefficient", "1.", "Name of the scalar coefficient k to scale the cross product by.");
   params += Moose::MFEM::AuxProjection::validParams();
   return params;
 }
 
 MFEMCrossProductAux::MFEMCrossProductAux(const InputParameters & parameters)
   : MFEMAuxKernel(parameters),
-    _projection(*this,
-                {Moose::MFEM::AuxProjection::sourceOrder(
-                     getMFEMProblem(), getParam<MFEMVectorCoefficientName>("first_source_vec")),
-                 Moose::MFEM::AuxProjection::sourceOrder(
-                     getMFEMProblem(), getParam<MFEMVectorCoefficientName>("second_source_vec"))}),
     _cross(getVectorCoefficient("first_source_vec"), getVectorCoefficient("second_source_vec")),
-    _scaled_cross(getScalarCoefficient("coefficient"), _cross)
+    _scaled_cross(getScalarCoefficient("coefficient"), _cross),
+    _projection(
+        *this,
+        *_result_var.ParFESpace(),
+        {Moose::MFEM::AuxProjection::CoefficientOrder(getVectorCoefficient("first_source_vec")),
+         Moose::MFEM::AuxProjection::CoefficientOrder(getVectorCoefficient("second_source_vec")),
+         Moose::MFEM::AuxProjection::CoefficientOrder(getScalarCoefficient("coefficient"))})
 {
   // The target variable's finite element space
   mfem::ParFiniteElementSpace * fes = _result_var.ParFESpace();
@@ -53,7 +54,7 @@ MFEMCrossProductAux::MFEMCrossProductAux(const InputParameters & parameters)
 void
 MFEMCrossProductAux::execute()
 {
-  _projection.project(_scaled_cross, _result_var);
+  _projection.Project(_scaled_cross, _result_var);
 }
 
 #endif // MOOSE_MFEM_ENABLED

@@ -12,15 +12,13 @@ over the mesh or a block-restricted subset of subdomains:
 \bar{u} = \frac{\int_\Omega u \, \mathrm{d}V}{\int_\Omega \mathrm{d}V}
 
 where $\Omega$ is the full mesh domain, or the union of subdomains specified by
-[!param](/Postprocessors/MFEMComplexElementAverageValue/block). With
-[!param](/Postprocessors/MFEMComplexElementAverageValue/integral) set, it returns the integral
-$\int_\Omega u \, \mathrm{d}V$ instead: for instance the power carried by a Joule heating density
-found by [MFEMComplexInnerProductAux.md], which equals the power dissipated when the density is
-L2 projected. It is the complex counterpart of [MFEMElementAverageValue.md].
+[!param](/Postprocessors/MFEMComplexElementAverageValue/block). It is the complex counterpart of
+[MFEMElementAverageValue.md], and [MFEMComplexElementIntegralVariablePostprocessor.md] gives the
+integral itself.
 
 ## Example Input File Syntax
 
-!listing test/tests/mfem/auxkernels/product_projection.i block=Postprocessors
+!listing test/tests/mfem/auxkernels/product_projection.i block=Postprocessors/ComplexInnerProjectedAverage Postprocessors/ComplexInnerProjectedBlockAverage
 
 !syntax parameters /Postprocessors/MFEMComplexElementAverageValue
 

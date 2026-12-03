@@ -18,24 +18,25 @@ InputParameters
 MFEMInnerProductAux::validParams()
 {
   InputParameters params = MFEMAuxKernel::validParams();
-  params.addClassDescription("Projects $s \\vec u \\cdot \\vec v$ onto a scalar MFEM auxvariable");
+  params.addClassDescription("Projects $k \\vec u \\cdot \\vec v$ onto a scalar MFEM auxvariable");
   params.addRequiredParam<MFEMVectorCoefficientName>("first_source_vec", "Vector coefficient");
   params.addRequiredParam<MFEMVectorCoefficientName>("second_source_vec", "Vector coefficient");
   params.addParam<MFEMScalarCoefficientName>(
-      "coefficient", "1.", "Name of scalar coefficient s to scale the inner product by");
+      "coefficient", "1.", "Name of the scalar coefficient k to scale the inner product by.");
   params += Moose::MFEM::AuxProjection::validParams();
   return params;
 }
 
 MFEMInnerProductAux::MFEMInnerProductAux(const InputParameters & parameters)
   : MFEMAuxKernel(parameters),
-    _projection(*this,
-                {Moose::MFEM::AuxProjection::sourceOrder(
-                     getMFEMProblem(), getParam<MFEMVectorCoefficientName>("first_source_vec")),
-                 Moose::MFEM::AuxProjection::sourceOrder(
-                     getMFEMProblem(), getParam<MFEMVectorCoefficientName>("second_source_vec"))}),
     _inner(getVectorCoefficient("first_source_vec"), getVectorCoefficient("second_source_vec")),
-    _scaled_inner(getScalarCoefficient("coefficient"), _inner)
+    _scaled_inner(getScalarCoefficient("coefficient"), _inner),
+    _projection(
+        *this,
+        *_result_var.ParFESpace(),
+        {Moose::MFEM::AuxProjection::CoefficientOrder(getVectorCoefficient("first_source_vec")),
+         Moose::MFEM::AuxProjection::CoefficientOrder(getVectorCoefficient("second_source_vec")),
+         Moose::MFEM::AuxProjection::CoefficientOrder(getScalarCoefficient("coefficient"))})
 {
   // The target variable's finite element space
   mfem::ParFiniteElementSpace * fes = _result_var.ParFESpace();
@@ -53,7 +54,7 @@ MFEMInnerProductAux::MFEMInnerProductAux(const InputParameters & parameters)
 void
 MFEMInnerProductAux::execute()
 {
-  _projection.project(_scaled_inner, _result_var);
+  _projection.Project(_scaled_inner, _result_var);
 }
 
 #endif // MOOSE_MFEM_ENABLED

@@ -50,16 +50,14 @@
     requirement = 'The system shall have the ability to project products of real and of complex '
                   'vector variables, scaled by scalar coefficients, onto MFEM L2 auxvariables'
     design = 'MFEMInnerProductAux.md MFEMCrossProductAux.md MFEMComplexInnerProductAux.md '
-             'MFEMComplexExteriorProductAux.md MFEMElementAverageValue.md '
-             'MFEMComplexElementAverageValue.md'
+             'MFEMComplexExteriorProductAux.md'
     issues = '#31613'
     [projections]
       type = CSVDiff
       input = product_projection.i
       csvdiff = 'OutputData/ProductProjection.csv'
       detail = 'by interpolation at the nodes of the target space and by an L2 projection '
-               'preserving their integrals over each element, with the integrals and averages of '
-               'the results over the mesh,'
+               'preserving their integrals over each element,'
       capabilities = 'mfem'
       compute_devices = 'cpu cuda'
       recover = false
@@ -78,7 +76,22 @@
                  'Outputs/file_base=OutputData/ProductProjectionHighOrder'
       csvdiff = 'OutputData/ProductProjectionHighOrder.csv'
       detail = 'by an L2 projection onto a space of higher order than the product, integrating the '
-               'mass matrix of each element exactly, and'
+               'mass matrix of each element exactly,'
+      capabilities = 'mfem'
+      compute_devices = 'cpu cuda'
+      recover = false
+      restep = false
+    []
+    [quadrature_order]
+      # The default rule, of order 6, does not integrate (x^2 + 1)(1 + y^12) exactly, whereas one of
+      # order 12 does: the integral of the projection over the beam is then 7504/39.
+      type = CSVDiff
+      input = product_projection.i
+      cli_args = 'Functions/weight/expression=1+y^12 AuxKernels/inner_project/quadrature_order=12 '
+                 'Outputs/show=InnerProjectedIntegral '
+                 'Outputs/file_base=OutputData/ProductProjectionQuadratureOrder'
+      csvdiff = 'OutputData/ProductProjectionQuadratureOrder.csv'
+      detail = 'by an L2 projection with a quadrature rule of a given order, and'
       capabilities = 'mfem'
       compute_devices = 'cpu cuda'
       recover = false
@@ -89,7 +102,93 @@
       input = product_projection.i
       cli_args = 'AuxKernels/inner_interpolate/quadrature_order=4'
       expect_err = 'Only the \'l2\' projection uses a quadrature rule.'
-      detail = 'shall report an error if a quadrature order is given for an interpolation.'
+      detail = 'report an error if a quadrature order is given for an interpolation.'
+      capabilities = 'mfem'
+      compute_devices = 'cpu'
+    []
+  []
+  [MFEMCoefficientProjectionL2]
+    requirement = 'The system shall have the ability to L2 project real and complex scalar and '
+                  'vector coefficients onto MFEM auxvariables'
+    design = 'MFEMScalarProjectionAux.md MFEMVectorProjectionAux.md '
+             'MFEMComplexScalarProjectionAux.md MFEMComplexVectorProjectionAux.md'
+    issues = '#31613'
+    [projections]
+      type = CSVDiff
+      input = coefficient_projection.i
+      csvdiff = 'OutputData/CoefficientProjection.csv'
+      detail = 'in L2 spaces, preserving their integrals over each element, and'
+      capabilities = 'mfem'
+      compute_devices = 'cpu cuda'
+      recover = false
+      restep = false
+    []
+    [l2_needs_l2_space]
+      type = RunException
+      input = coefficient_projection.i
+      cli_args = 'AuxVariables/scalar_projected/fespace=H1FESpace'
+      expect_err = 'The \'l2\' projection needs an auxvariable in an L2 space.'
+      detail = 'report an error if the auxvariable is not in an L2 space'
+      capabilities = 'mfem'
+      compute_devices = 'cpu'
+    []
+    [l2_needs_value_map]
+      type = RunException
+      input = coefficient_projection.i
+      cli_args = 'FESpaces/L2FESpace/fec_type=L2Int'
+      expect_err = 'The \'l2\' projection needs an L2 space, not L2Int'
+      detail = 'or is in an L2Int space, whose basis does not contain the constants on non-affine '
+               'elements,'
+      capabilities = 'mfem'
+      compute_devices = 'cpu'
+    []
+    [dimension_mismatch]
+      type = RunException
+      input = coefficient_projection.i
+      cli_args = 'AuxVariables/scalar_projected/fespace=L2VectorFESpace'
+      expect_err = 'Cannot L2 project a coefficient of dimension 1 onto an auxvariable of dimension 3.'
+      detail = 'or if the dimensions of the coefficient and the auxvariable differ.'
+      capabilities = 'mfem'
+      compute_devices = 'cpu'
+    []
+  []
+  [MFEMElementIntegralVariablePostprocessor]
+    requirement = 'The system shall have the ability to compute the volumetric integral and average '
+                  'of a scalar MFEM variable and of either part of a complex scalar MFEM variable'
+    design = 'MFEMElementIntegralVariablePostprocessor.md '
+             'MFEMComplexElementIntegralVariablePostprocessor.md MFEMElementAverageValue.md '
+             'MFEMComplexElementAverageValue.md'
+    issues = '#31613'
+    [integrals]
+      type = CSVDiff
+      input = product_projection.i
+      cli_args = "Outputs/show='InnerProjectedIntegral ComplexInnerInterpolatedIntegral "
+                 "ComplexInnerProjectedIntegral ComplexInnerProjectedImagIntegral "
+                 "InnerProjectedAverage ComplexInnerProjectedAverage "
+                 "ComplexInnerProjectedBlockAverage' "
+                 "Outputs/file_base=OutputData/ProductProjectionIntegrals"
+      csvdiff = 'OutputData/ProductProjectionIntegrals.csv'
+      detail = 'over the whole mesh and over a subset of its subdomains,'
+      capabilities = 'mfem'
+      compute_devices = 'cpu cuda'
+      recover = false
+      restep = false
+    []
+    [vector_variable]
+      type = RunException
+      input = product_projection.i
+      cli_args = 'Postprocessors/InnerProjectedIntegral/variable=a'
+      expect_err = 'The variable must be scalar.'
+      detail = 'reporting an error if a real variable is not scalar, and'
+      capabilities = 'mfem'
+      compute_devices = 'cpu'
+    []
+    [complex_vector_variable]
+      type = RunException
+      input = product_projection.i
+      cli_args = 'Postprocessors/ComplexInnerProjectedIntegral/variable=u'
+      expect_err = 'The variable must be scalar.'
+      detail = 'reporting an error if a complex variable is not scalar.'
       capabilities = 'mfem'
       compute_devices = 'cpu'
     []

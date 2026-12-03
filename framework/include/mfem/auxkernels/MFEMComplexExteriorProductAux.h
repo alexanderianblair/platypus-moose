@@ -20,7 +20,7 @@
  *
  * The result is either interpolated at the nodes of the target space or, as an L2 projection,
  * found by solving the mass system of each element, which preserves its integral over every
- * element, as a density needs.
+ * element, to the accuracy of the quadrature rule, as a density needs.
  *
  * Notes:
  *  - Enforces 3D: all involved vdim must be 3.
@@ -40,9 +40,6 @@ public:
 protected:
   /// Scaling factor applied on the resulting field
   const std::complex<mfem::real_t> _scale_factor;
-
-  /// Interpolation or L2 projection onto the auxvariable
-  const Moose::MFEM::AuxProjection _projection;
 
   /// Coefficient wrappers
   mfem::VectorCoefficient & _u_coef_real;
@@ -65,6 +62,9 @@ protected:
   /// Final coefficients, the exterior product scaled by k
   mfem::ScalarVectorProductCoefficient _final_coef_real;
   mfem::ScalarVectorProductCoefficient _final_coef_imag;
+
+  /// Interpolation or L2 projection onto the auxvariable
+  const Moose::MFEM::AuxProjection _projection;
 };
 
 #endif // MOOSE_MFEM_ENABLED

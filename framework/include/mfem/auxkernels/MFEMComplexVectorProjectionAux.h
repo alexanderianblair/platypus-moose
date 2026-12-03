@@ -12,6 +12,7 @@
 #pragma once
 
 #include "MFEMComplexAuxKernel.h"
+#include "MFEMAuxProjection.h"
 
 /**
  * Projects a complex vector coefficient, optionally scaled by a real scalar coefficient, onto a
@@ -33,6 +34,8 @@ protected:
   mfem::ScalarVectorProductCoefficient _vec_coef_real;
   /// Product of the scalar coefficient and the imaginary part of the source vector coefficient
   mfem::ScalarVectorProductCoefficient _vec_coef_imag;
+  /// Interpolation or L2 projection onto the auxvariable
+  const Moose::MFEM::AuxProjection _projection;
 };
 
 #endif

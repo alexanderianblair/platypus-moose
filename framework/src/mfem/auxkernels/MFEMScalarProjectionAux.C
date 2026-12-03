@@ -20,18 +20,22 @@ MFEMScalarProjectionAux::validParams()
   params.addClassDescription("Projects a scalar coefficient onto a scalar MFEM auxvariable");
   params.addRequiredParam<MFEMScalarCoefficientName>("coefficient",
                                                      "Name of the scalar coefficient to project.");
+  params += Moose::MFEM::AuxProjection::validParams();
   return params;
 }
 
 MFEMScalarProjectionAux::MFEMScalarProjectionAux(const InputParameters & parameters)
-  : MFEMAuxKernel(parameters), _coef(getScalarCoefficient("coefficient"))
+  : MFEMAuxKernel(parameters),
+    _coef(getScalarCoefficient("coefficient")),
+    _projection(
+        *this, *_result_var.ParFESpace(), {Moose::MFEM::AuxProjection::CoefficientOrder(_coef)})
 {
 }
 
 void
 MFEMScalarProjectionAux::execute()
 {
-  _result_var.ProjectCoefficient(_coef);
+  _projection.Project(_coef, _result_var);
 }
 
 #endif

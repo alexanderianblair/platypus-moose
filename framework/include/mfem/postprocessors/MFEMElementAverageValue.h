@@ -11,36 +11,27 @@
 
 #pragma once
 
-#include "MFEMPostprocessor.h"
-#include "MFEMBlockRestrictable.h"
+#include "MFEMElementIntegralVariablePostprocessor.h"
 
 /**
- * Computes the volumetric average, or the integral, of a scalar MFEM variable over the mesh or
+ * Computes the volumetric average of a scalar MFEM variable over the mesh or
  * a subset of subdomains.
  */
-class MFEMElementAverageValue : public MFEMPostprocessor, public MFEMBlockRestrictable
+class MFEMElementAverageValue : public MFEMElementIntegralVariablePostprocessor
 {
 public:
   static InputParameters validParams();
 
   MFEMElementAverageValue(const InputParameters & parameters);
 
-  void initialize() override {}
   void execute() override;
 
-  PostprocessorValue getValue() const override final;
+  PostprocessorValue getValue() const override;
 
 private:
-  /// Reference to the MFEM grid function whose average is being computed
-  mfem::ParGridFunction & _var;
-  /// Constant coefficient of value 1 used in integration for volume calculation
-  mfem::ConstantCoefficient _one;
-  /// Linear form used to accumulate the integral of the variable over elements
-  mfem::ParLinearForm _lf;
-  /// Whether to return the integral rather than the average
-  const bool _integral;
-  /// Cached computed value returned by getValue()
-  mfem::real_t _value{0};
+  /// Volume of the mesh, or of the subdomains averaged over; one until first computed, so that
+  /// the average of the zero integral before then is zero
+  mfem::real_t _volume{1};
 };
 
 #endif
