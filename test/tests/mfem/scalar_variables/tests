@@ -1,7 +1,9 @@
 [Tests]
   design = 'MFEMScalarVariable.md MFEMScalarMassKernel.md MFEMScalarTimeDerivativeMassKernel.md '
            'MFEMScalarSourceKernel.md MFEMDomainScalarCouplingKernel.md '
-           'MFEMVectorFEDomainScalarCouplingKernel.md MFEMScalarVariableValue.md'
+           'MFEMVectorFEDomainScalarCouplingKernel.md MFEMScalarVariableValue.md '
+           'MFEMComplexScalarVariable.md MFEMComplexScalarKernel.md '
+           'MFEMComplexScalarCouplingKernel.md'
   issues = '#00000'
   [solve]
     requirement = 'The system shall solve MFEM problems for scalar variables, single global unknowns, alone or together with finite element fields, including'
@@ -73,6 +75,36 @@
       capabilities = 'mfem'
       compute_devices = 'cpu cuda'
       restep = false
+    []
+  []
+  [complex]
+    requirement = 'The system shall solve complex-valued MFEM problems for complex scalar variables together with complex finite element fields, including'
+    [complex_lagrange_multiplier]
+      type = CSVDiff
+      input = complex_lagrange_multiplier.i
+      csvdiff = 'complex_lagrange_multiplier_out.csv'
+      detail = 'a complex Lagrange multiplier declared as a variable of the SCALAR family that prescribes a complex integral of a solution with nonzero essential boundary conditions, through couplings with imaginary and complex coefficients,'
+      capabilities = 'mfem'
+      compute_devices = 'cpu cuda'
+      recover = false
+    []
+    [complex_circuit]
+      type = CSVDiff
+      input = complex_circuit.i
+      csvdiff = 'complex_circuit_out.csv'
+      detail = 'the current of a circuit with a complex impedance, coupled to a field in the frequency domain, and'
+      capabilities = 'mfem'
+      compute_devices = 'cpu cuda'
+      recover = false
+    []
+    [complex_mutual_inductance]
+      type = CSVDiff
+      input = complex_mutual_inductance.i
+      csvdiff = 'complex_mutual_inductance_out.csv'
+      detail = 'the currents of two circuits alone, coupled to each other by a mutual inductance in the frequency domain.'
+      capabilities = 'mfem'
+      compute_devices = 'cpu cuda'
+      recover = false
     []
   []
   [errors]
@@ -230,7 +262,7 @@
       input = transient_circuit.i
       cli_args = 'Kernels/emf/variable=I_dot'
       expect_err = '\'I_dot\' is the time derivative of a scalar variable, so has no equation of its own.'
-      detail = 'a coupling kernel adds to the equation of the time derivative of a scalar variable, or'
+      detail = 'a coupling kernel adds to the equation of the time derivative of a scalar variable,'
       capabilities = 'mfem'
       compute_devices = 'cpu'
     []
@@ -239,7 +271,110 @@
       input = lagrange_multiplier_dirichlet.i
       cli_args = 'WeakForms/form/type=MFEMWeakForm WeakForms/form/scalar_kernels=missing'
       expect_err = 'No scalar kernel named \'missing\' has been added to the problem.'
-      detail = 'a weak form names a scalar kernel that has not been added to the problem.'
+      detail = 'a weak form names a scalar kernel that has not been added to the problem,'
+      capabilities = 'mfem'
+      compute_devices = 'cpu'
+    []
+    [complex_scalar_variable_in_real_problem]
+      type = RunException
+      input = transient_circuit.i
+      cli_args = 'Variables/I/type=MFEMComplexScalarVariable'
+      expect_err = 'The problem numeric type does not match primary MFEM variable \'I\', which is complex.'
+      detail = 'a complex scalar variable is added to a real-valued problem,'
+      capabilities = 'mfem'
+      compute_devices = 'cpu'
+    []
+    [real_scalar_kernel_in_complex_problem]
+      type = RunException
+      input = complex_circuit.i
+      cli_args = 'ScalarKernels/real/type=MFEMScalarMassKernel ScalarKernels/real/variable=I'
+      expect_err = 'Scalar kernel \'real\' acts on a complex scalar variable, so must be an MFEMComplexScalarKernel holding scalar kernels for the real and imaginary parts.'
+      detail = 'a real scalar kernel acts on a complex scalar variable,'
+      capabilities = 'mfem'
+      compute_devices = 'cpu'
+    []
+    [complex_scalar_kernel_in_real_problem]
+      type = RunException
+      input = transient_circuit.i
+      cli_args = 'ScalarKernels/complex/type=MFEMComplexScalarKernel ScalarKernels/complex/variable=I'
+      expect_err = 'Scalar kernels of type \'MFEMComplexScalarKernel\' require a problem with numeric_type = complex.'
+      detail = 'a complex scalar kernel is used in a real-valued problem,'
+      capabilities = 'mfem'
+      compute_devices = 'cpu'
+    []
+    [complex_coupling_kernel_in_real_problem]
+      type = RunException
+      input = transient_circuit.i
+      cli_args = 'Kernels/complex/type=MFEMComplexScalarCouplingKernel Kernels/complex/variable=A '
+                 'Kernels/complex/trial_variable=I'
+      expect_err = 'Kernels of type \'MFEMComplexScalarCouplingKernel\' require a problem with numeric_type = complex.'
+      detail = 'a complex kernel coupling field and scalar variables is used in a real-valued problem,'
+      capabilities = 'mfem'
+      compute_devices = 'cpu'
+    []
+    [complex_coupling_component]
+      type = RunException
+      input = complex_circuit.i
+      cli_args = 'Kernels/coil_current/RealComponent/type=MFEMVectorFEDomainLFKernel'
+      expect_err = 'The components of \'coil_current\' must be kernels coupling field and scalar variables, but one is of type \'MFEMVectorFEDomainLFKernel\'.'
+      detail = 'a component of a complex kernel coupling field and scalar variables does not couple field and scalar variables,'
+      capabilities = 'mfem'
+      compute_devices = 'cpu'
+    []
+    [coupling_component_of_complex_kernel]
+      type = RunException
+      input = complex_circuit.i
+      cli_args = 'Kernels/plain/type=MFEMComplexKernel Kernels/plain/variable=A '
+                 'Kernels/plain/RealComponent/type=MFEMVectorFEDomainScalarCouplingKernel '
+                 'Kernels/plain/RealComponent/trial_variable=I'
+      expect_err = 'The components of \'plain\' couple field and scalar variables, so it must be an MFEMComplexScalarCouplingKernel.'
+      detail = 'a complex kernel that does not couple field and scalar variables has a component that does,'
+      capabilities = 'mfem'
+      compute_devices = 'cpu'
+    []
+    [real_coupling_kernel_in_complex_problem]
+      type = RunException
+      input = complex_circuit.i
+      cli_args = 'Kernels/real/type=MFEMVectorFEDomainScalarCouplingKernel Kernels/real/variable=A '
+                 'Kernels/real/trial_variable=I'
+      expect_err = 'Kernel \'real\' couples field and scalar variables in a complex problem, so must be an MFEMComplexScalarCouplingKernel holding kernels for the real and imaginary parts.'
+      detail = 'a real kernel couples field and scalar variables in a complex-valued problem,'
+      capabilities = 'mfem'
+      compute_devices = 'cpu'
+    []
+    [empty_complex_coupling]
+      type = RunException
+      input = complex_circuit.i
+      cli_args = 'Kernels/coil_current/inactive=RealComponent'
+      expect_err = 'Kernel \'coil_current\' has neither a RealComponent nor an ImagComponent.'
+      detail = 'a complex kernel coupling field and scalar variables has no components,'
+      capabilities = 'mfem'
+      compute_devices = 'cpu'
+    []
+    [components_of_real_scalar_kernel]
+      type = RunException
+      input = complex_circuit.i
+      cli_args = 'ScalarKernels/impedance/type=MFEMScalarMassKernel'
+      expect_err = 'Scalar kernel \'impedance\' has real or imaginary components, so must be an MFEMComplexScalarKernel.'
+      detail = 'a scalar kernel that is not complex has real or imaginary components,'
+      capabilities = 'mfem'
+      compute_devices = 'cpu'
+    []
+    [misnamed_component]
+      type = RunException
+      input = complex_circuit.i
+      cli_args = 'Kernels/curl_curl/Realcomponent/type=MFEMCurlCurlKernel'
+      expect_err = 'Sub-block \'Kernels/curl_curl/Realcomponent\' is not a component of a complex kernel, which must be named RealComponent or ImagComponent.'
+      detail = 'a sub-block of a complex kernel is named neither RealComponent nor ImagComponent, or'
+      capabilities = 'mfem'
+      compute_devices = 'cpu'
+    []
+    [imaginary_part_of_real_scalar]
+      type = RunException
+      input = lagrange_multiplier_dirichlet.i
+      cli_args = 'Postprocessors/lambda/component=imag'
+      expect_err = 'MFEM scalar variable \'lambda\' is real, so has no imaginary part.'
+      detail = 'the imaginary part of a real scalar variable is requested.'
       capabilities = 'mfem'
       compute_devices = 'cpu'
     []

@@ -13,6 +13,9 @@
 #include "MFEMVariable.h"
 #include "MFEMScalarVariable.h"
 #include "MFEMScalarKernel.h"
+#include "MFEMComplexScalarKernel.h"
+#include "MFEMComplexScalarCouplingKernel.h"
+#include "MFEMScalarCouplingKernel.h"
 #include "MFEMIndicator.h"
 #include "MFEMSubMesh.h"
 #include "MFEMFunctorMaterial.h"
@@ -301,7 +304,11 @@ void
 MFEMProblem::validateVariableNumericType(const std::string & var_type,
                                          const std::string & var_name) const
 {
-  const bool variable_is_complex = var_type == "MFEMComplexVariable";
+  // MOOSE SCALAR variables become MFEM scalar variables of the numeric type of the problem
+  if (var_type == "MooseVariableScalar")
+    return;
+  const bool variable_is_complex =
+      var_type == "MFEMComplexVariable" || var_type == "MFEMComplexScalarVariable";
   const bool problem_is_complex = _num_type == NumericType::COMPLEX;
   if (variable_is_complex != problem_is_complex)
     paramError("numeric_type",
@@ -341,7 +348,8 @@ MFEMProblem::addVariable(const std::string & var_type,
 bool
 MFEMProblem::isScalarVariableType(const std::string & var_type)
 {
-  return var_type == "MFEMScalarVariable" || var_type == "MooseVariableScalar";
+  return var_type == "MFEMScalarVariable" || var_type == "MFEMComplexScalarVariable" ||
+         var_type == "MooseVariableScalar";
 }
 
 mfem::Vector &
@@ -355,14 +363,17 @@ MFEMProblem::addScalarVariable(const std::string & var_type,
                                const std::string & var_name,
                                InputParameters & parameters)
 {
-  if (var_type == "MFEMScalarVariable")
+  if (var_type != "MooseVariableScalar")
     addObject<MFEMScalarVariable>(var_type, var_name, parameters);
   else
   {
-    // Add the MFEM scalar variable indirectly from a MOOSE SCALAR variable
-    InputParameters scalar_variable_params = _factory.getValidParams("MFEMScalarVariable");
+    // Add the MFEM scalar variable indirectly from a MOOSE SCALAR variable, taking the numeric
+    // type of the problem
+    const std::string mfem_var_type =
+        _num_type == NumericType::COMPLEX ? "MFEMComplexScalarVariable" : "MFEMScalarVariable";
+    InputParameters scalar_variable_params = _factory.getValidParams(mfem_var_type);
     scalar_variable_params.set<MooseEnum>("order") = parameters.get<MooseEnum>("order");
-    addObject<MFEMScalarVariable>("MFEMScalarVariable", var_name, scalar_variable_params);
+    addObject<MFEMScalarVariable>(mfem_var_type, var_name, scalar_variable_params);
   }
 
   getProblemData().scalar_variables.Register(
@@ -454,6 +465,67 @@ MFEMProblem::addScalarKernel(const std::string & kernel_name,
   _problem_data.scalar_kernels.Register(name, kernel);
 }
 
+namespace
+{
+/// Set the trial variable of a component of the complex kernel @p parent to that of @p parent, if
+/// @p parent couples field and scalar variables
+void
+setComplexKernelComponentTrialVariable(const MFEMComplexKernel & parent,
+                                       InputParameters & parameters)
+{
+  if (dynamic_cast<const MFEMComplexScalarCouplingKernel *>(&parent) &&
+      parameters.have_parameter<VariableName>("trial_variable"))
+    parameters.set<VariableName>("trial_variable") = parent.getTrialVariableName();
+}
+
+/// Error unless @p component may be a component of the complex kernel @p parent. Kernels coupling
+/// field and scalar variables, and only they, are the components of
+/// MFEMComplexScalarCouplingKernels.
+void
+checkComplexKernelComponent(const MFEMComplexKernel & parent, const MFEMKernel & component)
+{
+  const bool coupling_parent = dynamic_cast<const MFEMComplexScalarCouplingKernel *>(&parent);
+  const bool coupling_component = dynamic_cast<const MFEMScalarCouplingKernel *>(&component);
+  if (coupling_parent && !coupling_component)
+    mooseError("The components of '",
+               parent.name(),
+               "' must be kernels coupling field and scalar variables, but one is of type '",
+               component.type(),
+               "'.");
+  if (coupling_component && !coupling_parent)
+    mooseError("The components of '",
+               parent.name(),
+               "' couple field and scalar variables, so it must be an "
+               "MFEMComplexScalarCouplingKernel.");
+}
+
+/// The complex scalar kernel @p name of @p problem, to which a component is being added, erroring
+/// if it is not one
+MFEMComplexScalarKernel &
+complexScalarKernelParent(const MFEMProblem & problem, const std::string & name)
+{
+  // Queried as the base class, as the scalar kernel need not be complex
+  auto * const parent = dynamic_cast<MFEMComplexScalarKernel *>(
+      &problem.getMFEMObject<MFEMScalarKernel>("ScalarKernel", name));
+  if (!parent)
+    mooseError("Scalar kernel '",
+               name,
+               "' has real or imaginary components, so must be an MFEMComplexScalarKernel.");
+  return *parent;
+}
+
+/// Set the test and trial variables of a component of the complex scalar kernel @p parent to
+/// those of @p parent
+void
+setComplexScalarKernelComponentVariables(const MFEMComplexScalarKernel & parent,
+                                         InputParameters & parameters)
+{
+  parameters.set<VariableName>("variable") = parent.getTestVariableName();
+  if (parameters.have_parameter<VariableName>("trial_variable"))
+    parameters.set<VariableName>("trial_variable") = parent.getTrialVariableName();
+}
+}
+
 void
 MFEMProblem::addRealComponentToKernel(const std::string & kernel_name,
                                       const std::string & name,
@@ -462,7 +534,9 @@ MFEMProblem::addRealComponentToKernel(const std::string & kernel_name,
   auto parent_ptr = std::dynamic_pointer_cast<MFEMComplexKernel>(
       getMFEMObject<MFEMComplexKernel>("Kernel", name).getSharedPtr());
   parameters.set<VariableName>("variable") = parent_ptr->getParam<VariableName>("variable");
+  setComplexKernelComponentTrialVariable(*parent_ptr, parameters);
   auto kernel_ptr = addObject<MFEMKernel>(kernel_name, name + "_real", parameters).front();
+  checkComplexKernelComponent(*parent_ptr, *kernel_ptr);
   parent_ptr->setRealKernel(kernel_ptr);
 }
 
@@ -474,8 +548,32 @@ MFEMProblem::addImagComponentToKernel(const std::string & kernel_name,
   auto parent_ptr = std::dynamic_pointer_cast<MFEMComplexKernel>(
       getMFEMObject<MFEMComplexKernel>("Kernel", name).getSharedPtr());
   parameters.set<VariableName>("variable") = parent_ptr->getParam<VariableName>("variable");
+  setComplexKernelComponentTrialVariable(*parent_ptr, parameters);
   auto kernel_ptr = addObject<MFEMKernel>(kernel_name, name + "_imag", parameters).front();
+  checkComplexKernelComponent(*parent_ptr, *kernel_ptr);
   parent_ptr->setImagKernel(kernel_ptr);
+}
+
+void
+MFEMProblem::addRealComponentToScalarKernel(const std::string & kernel_name,
+                                            const std::string & name,
+                                            InputParameters & parameters)
+{
+  auto & parent = complexScalarKernelParent(*this, name);
+  setComplexScalarKernelComponentVariables(parent, parameters);
+  parent.setRealKernel(
+      addObject<MFEMScalarKernel>(kernel_name, name + "_real", parameters).front());
+}
+
+void
+MFEMProblem::addImagComponentToScalarKernel(const std::string & kernel_name,
+                                            const std::string & name,
+                                            InputParameters & parameters)
+{
+  auto & parent = complexScalarKernelParent(*this, name);
+  setComplexScalarKernelComponentVariables(parent, parameters);
+  parent.setImagKernel(
+      addObject<MFEMScalarKernel>(kernel_name, name + "_imag", parameters).front());
 }
 
 void
@@ -928,7 +1026,10 @@ MFEMProblem::addInitialCondition(const std::string & ic_name,
                             "' cannot be applied to MFEM scalar variable '",
                             var_name,
                             "'. Use its 'initial_condition' parameter instead.");
-    getScalarVariableValue(var_name) = parameters.get<Real>("value");
+    // The constant is the real part of a complex scalar variable
+    auto & value = getScalarVariableValue(var_name);
+    value = 0.0;
+    value(0) = parameters.get<Real>("value");
     return;
   }
   addObject<MFEMExecutedObject>(ic_name, name, parameters);

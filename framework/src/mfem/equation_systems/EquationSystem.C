@@ -202,7 +202,7 @@ EquationSystem::AddScalarCouplingKernel(std::shared_ptr<MFEMScalarCouplingKernel
 {
   const auto & test_var_name = kernel->getTestVariableName();
   const auto & trial_var_name = kernel->getTrialVariableName();
-  RegisterScalarCouplingKernelVariables(*kernel, trial_var_name);
+  RegisterScalarCouplingKernelVariables(test_var_name, trial_var_name, kernel->isScalarTest());
   AddToNestedMap(_scalar_coupling_kernels_map, test_var_name, trial_var_name, std::move(kernel));
 }
 
@@ -219,17 +219,18 @@ EquationSystem::RegisterScalarKernelVariables(const MFEMScalarKernel & kernel,
 }
 
 void
-EquationSystem::RegisterScalarCouplingKernelVariables(const MFEMScalarCouplingKernel & kernel,
-                                                      const std::string & trial_var_name)
+EquationSystem::RegisterScalarCouplingKernelVariables(const std::string & test_var_name,
+                                                      const std::string & trial_var_name,
+                                                      bool scalar_test)
 {
-  if (kernel.isScalarTest())
+  if (scalar_test)
   {
-    AddNameIfMissing(_scalar_var_names, kernel.getTestVariableName());
+    AddNameIfMissing(_scalar_var_names, test_var_name);
     AddNameIfMissing(_scalar_coupled_field_var_names, trial_var_name);
   }
   else
   {
-    AddNameIfMissing(_scalar_coupled_field_var_names, kernel.getTestVariableName());
+    AddNameIfMissing(_scalar_coupled_field_var_names, test_var_name);
     AddNameIfMissing(_scalar_coupled_var_names, trial_var_name);
   }
 }
@@ -681,15 +682,21 @@ EquationSystem::SetTrialVariablesFromTrueVectors(const mfem::BlockVector & trueX
     trueX.GetBlock(i).SyncMemory(trueX);
     _gfuncs->Get(trial_var_name)->Distribute(&(trueX.GetBlock(i)));
   }
+  SetScalarVariablesFromTrueVectors(trueX);
+  // Solution variables changed: stored projections of solution-dependent coefficients are stale.
+  if (_coefficient_manager)
+    _coefficient_manager->markSolutionChanged();
+}
+
+void
+EquationSystem::SetScalarVariablesFromTrueVectors(const mfem::BlockVector & trueX) const
+{
   for (const auto i : index_range(_scalar_var_names))
   {
     const auto & block = trueX.GetBlock(_trial_var_names.size() + i);
     block.SyncMemory(trueX);
     scalarValueFromTrueVector(block, _scalar_variables->GetRef(_scalar_var_names[i]), _comm);
   }
-  // Solution variables changed: stored projections of solution-dependent coefficients are stale.
-  if (_coefficient_manager)
-    _coefficient_manager->markSolutionChanged();
 }
 
 void

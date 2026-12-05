@@ -21,12 +21,23 @@ MFEMScalarVariableValue::validParams()
   MFEMExecutedObject::addRequiredDependencyParam<VariableName>(
       params, "variable", "Name of the MFEM scalar variable to report.");
   params.addClassDescription("Reports the value of an MFEM scalar variable.");
+  params.addParam<MooseEnum>(
+      "component",
+      MooseEnum("real imag", "real"),
+      "Part of the value to report. Only complex scalar variables have an imaginary part.");
   return params;
 }
 
 MFEMScalarVariableValue::MFEMScalarVariableValue(const InputParameters & parameters)
-  : MFEMPostprocessor(parameters), _value(getValueOfScalarVariable())
+  : MFEMPostprocessor(parameters),
+    _value(getValueOfScalarVariable()),
+    _component(getParam<MooseEnum>("component"))
 {
+  if (_component >= _value.Size())
+    paramError("component",
+               "MFEM scalar variable '",
+               getParam<VariableName>("variable"),
+               "' is real, so has no imaginary part.");
 }
 
 const mfem::Vector &

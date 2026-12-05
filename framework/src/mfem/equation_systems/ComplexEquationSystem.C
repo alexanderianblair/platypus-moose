@@ -11,6 +11,7 @@
 
 #include "ComplexEquationSystem.h"
 #include "CoefficientManager.h"
+#include "MFEMScalarVariableUtils.h"
 #include "libmesh/int_range.h"
 
 namespace Moose::MFEM
@@ -50,6 +51,7 @@ ComplexEquationSystem::Init(GridFunctions & gridfunctions,
   SetTrialVariableNames();
   CheckConstrainedVariablesAreTrialVariables(_cmplx_essential_bc_map);
   CheckConstrainedVariablesAreTrialVariables(_cmplx_essential_constraint_map);
+  CheckScalarCouplings();
 
   // Store pointers to coupled variable ComplexGridFunctions that are to be eliminated prior to
   // forming the jacobian
@@ -303,6 +305,36 @@ ComplexEquationSystem::AddComplexEssentialConstraint(
   constraints.push_back(std::move(constraint));
 }
 
+void
+ComplexEquationSystem::AddScalarKernel(std::shared_ptr<MFEMScalarKernel> kernel)
+{
+  auto complex_kernel = std::dynamic_pointer_cast<MFEMComplexScalarKernel>(kernel);
+  if (!complex_kernel)
+    mooseError("Scalar kernel '",
+               kernel->name(),
+               "' acts on a complex scalar variable, so must be an MFEMComplexScalarKernel holding "
+               "scalar kernels for the real and imaginary parts.");
+  const auto & test_var_name = complex_kernel->getTestVariableName();
+  const auto & trial_var_name = complex_kernel->getTrialVariableName();
+  RegisterScalarKernelVariables(*complex_kernel, trial_var_name);
+  AddToNestedMap(
+      _cmplx_scalar_kernels_map, test_var_name, trial_var_name, std::move(complex_kernel));
+}
+
+void
+ComplexEquationSystem::AddComplexScalarCouplingKernel(
+    std::shared_ptr<MFEMComplexScalarCouplingKernel> kernel)
+{
+  // A coupling without components would count as acting on its scalar variable
+  if (!kernel->_real_kernel && !kernel->_imag_kernel)
+    mooseError("Kernel '", kernel->name(), "' has neither a RealComponent nor an ImagComponent.");
+  const auto & test_var_name = kernel->getTestVariableName();
+  const auto & trial_var_name = kernel->getTrialVariableName();
+  RegisterScalarCouplingKernelVariables(test_var_name, trial_var_name, kernel->isScalarTest());
+  AddToNestedMap(
+      _cmplx_scalar_coupling_kernels_map, test_var_name, trial_var_name, std::move(kernel));
+}
+
 bool
 ComplexEquationSystem::HasEssentialConstraints(const std::string & var_name) const
 {
@@ -369,9 +401,10 @@ ComplexEquationSystem::FormSystemMatrix(mfem::OperatorHandle & op,
                                         mfem::BlockVector & trueX,
                                         mfem::BlockVector & trueRHS)
 {
-  // Allocate block operator
+  // Allocate block operator, with the blocks of scalar variables following those of fields
   DeleteHBlocks();
-  _h_blocks.SetSize(_test_var_names.size(), _trial_var_names.size());
+  _h_blocks.SetSize(_test_var_names.size() + _scalar_var_names.size(),
+                    _trial_var_names.size() + _scalar_var_names.size());
   _h_blocks = nullptr;
   // Zero out RHS and sync memory
   trueRHS = 0.0;
@@ -420,6 +453,7 @@ ComplexEquationSystem::FormSystemMatrix(mfem::OperatorHandle & op,
       _h_blocks(i, j) = aux_a->As<mfem::ComplexHypreParMatrix>()->GetSystemMatrix();
     }
   }
+  FormScalarBlocks(trueX, trueRHS);
 
   // Sync memory
   trueX.SyncFromBlocks();
@@ -427,6 +461,169 @@ ComplexEquationSystem::FormSystemMatrix(mfem::OperatorHandle & op,
 
   // Create monolithic matrix
   op.Reset(mfem::HypreParMatrixFromBlocks(_h_blocks));
+}
+
+void
+ComplexEquationSystem::BuildScalarForms()
+{
+  _cmplx_scalar_coupling_lfs = NamedFieldsMap<NamedFieldsMap<mfem::ParComplexLinearForm>>();
+  for (const auto & [test_var_name, trial_kernels_map] : _cmplx_scalar_coupling_kernels_map)
+  {
+    auto test_lfs = std::make_shared<NamedFieldsMap<mfem::ParComplexLinearForm>>();
+    for (const auto & [trial_var_name, kernels] : *trial_kernels_map)
+    {
+      const auto & field_var_name =
+          IsScalarVariable(test_var_name) ? trial_var_name : test_var_name;
+      auto lf = std::make_shared<mfem::ParComplexLinearForm>(
+          _complex_gfuncs->Get(field_var_name)->ParFESpace());
+      for (const auto & kernel : *kernels)
+      {
+        auto * const integ_real = kernel->getRealLFIntegrator();
+        auto * const integ_imag = kernel->getImagLFIntegrator();
+        if (integ_real || integ_imag)
+          kernel->isSubdomainRestricted()
+              ? lf->AddDomainIntegrator(integ_real, integ_imag, kernel->getSubdomainMarkers())
+              : lf->AddDomainIntegrator(integ_real, integ_imag);
+      }
+      lf->Assemble();
+      test_lfs->Register(trial_var_name, std::move(lf));
+    }
+    _cmplx_scalar_coupling_lfs.Register(test_var_name, std::move(test_lfs));
+  }
+
+  const auto num_scalars = _scalar_var_names.size();
+  _scalar_matrix.SetSize(num_scalars);
+  _scalar_matrix = 0.0;
+  _scalar_matrix_imag.SetSize(num_scalars);
+  _scalar_matrix_imag = 0.0;
+  _scalar_rhs.SetSize(num_scalars);
+  _scalar_rhs = 0.0;
+  _scalar_rhs_imag.SetSize(num_scalars);
+  _scalar_rhs_imag = 0.0;
+  for (const auto & [test_var_name, trial_kernels_map] : _cmplx_scalar_kernels_map)
+  {
+    const auto i = ScalarVarIndex(test_var_name);
+    for (const auto & [trial_var_name, kernels] : *trial_kernels_map)
+      for (const auto & kernel : *kernels)
+      {
+        if (kernel->isBilinear())
+        {
+          const auto j = ScalarVarIndex(trial_var_name);
+          const auto value = kernel->computeComplexBilinearValue();
+          _scalar_matrix(i, j) += value.real();
+          _scalar_matrix_imag(i, j) += value.imag();
+        }
+        const auto rhs = kernel->computeComplexLinearValue();
+        _scalar_rhs(i) += rhs.real();
+        _scalar_rhs_imag(i) += rhs.imag();
+      }
+  }
+}
+
+namespace
+{
+/// Block of the real-valued system equivalent to a complex system, whose complex block has real
+/// part @p real and imaginary part @p imag. It is in the default HERMITIAN convention, as are the
+/// sesquilinear and complex linear forms of the system.
+std::unique_ptr<mfem::HypreParMatrix>
+ComplexSystemBlock(std::unique_ptr<mfem::HypreParMatrix> real,
+                   std::unique_ptr<mfem::HypreParMatrix> imag)
+{
+  return std::unique_ptr<mfem::HypreParMatrix>(
+      mfem::ComplexHypreParMatrix(real.get(), imag.get(), false, false).GetSystemMatrix());
+}
+}
+
+void
+ComplexEquationSystem::FormScalarBlocks(mfem::BlockVector & trueX, mfem::BlockVector & trueRHS)
+{
+  if (_scalar_var_names.empty())
+    return;
+  const auto num_fields = _trial_var_names.size();
+
+  // Essential true DoFs of both parts of each field, whose true DoFs on each rank are those of
+  // the real part followed by those of the imaginary part
+  std::vector<mfem::Array<int>> ess_tdof_lists(num_fields);
+  for (const auto j : make_range(num_fields))
+  {
+    const auto num_ess_tdofs = _ess_tdof_lists[j].Size();
+    const auto * const ess_tdofs = _ess_tdof_lists[j].HostRead();
+    const auto true_vsize = _test_pfespaces[j]->GetTrueVSize();
+    ess_tdof_lists[j].SetSize(2 * num_ess_tdofs);
+    for (const auto k : make_range(num_ess_tdofs))
+    {
+      ess_tdof_lists[j][k] = ess_tdofs[k];
+      ess_tdof_lists[j][num_ess_tdofs + k] = ess_tdofs[k] + true_vsize;
+    }
+  }
+
+  for (const auto i : index_range(_scalar_var_names))
+  {
+    const auto & scalar_var_name = _scalar_var_names[i];
+    auto & scalar_rhs = trueRHS.GetBlock(num_fields + i);
+    if (scalarTrueVSize(_comm))
+    {
+      // The real and imaginary parts, ordered as in the value of the scalar variable
+      auto * const scalar_rhs_data = scalar_rhs.HostWrite();
+      scalar_rhs_data[0] = _scalar_rhs(i);
+      scalar_rhs_data[1] = _scalar_rhs_imag(i);
+    }
+    scalarValueToTrueVector(
+        _scalar_variables->GetRef(scalar_var_name), trueX.GetBlock(num_fields + i), _comm);
+
+    // Blocks coupling scalar variables, present where kernels couple them. Presence depends only
+    // on the kernels, never on coefficient values, as building a block is collective. The
+    // diagonal block is always present, if only as an explicit zero, so that the sizes of the
+    // block row and column are defined.
+    for (const auto j : index_range(_scalar_var_names))
+      if (i == j || _scalar_bilinear_couplings.count({scalar_var_name, _scalar_var_names[j]}))
+        _h_blocks(num_fields + i, num_fields + j) =
+            ComplexSystemBlock(scalarScalarMatrix(_comm, _scalar_matrix(i, j)),
+                               scalarScalarMatrix(_comm, _scalar_matrix_imag(i, j)))
+                .release();
+
+    // Blocks coupling the scalar variable and field variables
+    for (const auto j : index_range(_trial_var_names))
+    {
+      const auto & field_var_name = _trial_var_names[j];
+      auto & fespace = *_test_pfespaces[j];
+
+      // Row: l(u) in the equation of the scalar variable. Its entries at essentially constrained
+      // true DoFs of the field are eliminated, moving their contributions to the right hand side.
+      if (_cmplx_scalar_coupling_lfs.Has(scalar_var_name) &&
+          _cmplx_scalar_coupling_lfs.GetRef(scalar_var_name).Has(field_var_name))
+      {
+        auto & lf = _cmplx_scalar_coupling_lfs.GetRef(scalar_var_name).GetRef(field_var_name);
+        mfem::Vector row_real(fespace.GetTrueVSize()), row_imag(fespace.GetTrueVSize());
+        lf.real().ParallelAssemble(row_real);
+        lf.imag().ParallelAssemble(row_imag);
+        auto row_block =
+            ComplexSystemBlock(std::unique_ptr<mfem::HypreParMatrix>(
+                                   scalarColumnMatrix(fespace, row_real)->Transpose()),
+                               std::unique_ptr<mfem::HypreParMatrix>(
+                                   scalarColumnMatrix(fespace, row_imag)->Transpose()));
+        const std::unique_ptr<mfem::HypreParMatrix> eliminated(
+            row_block->EliminateCols(ess_tdof_lists[j]));
+        eliminated->Mult(-1.0, trueX.GetBlock(j), 1.0, scalar_rhs);
+        _h_blocks(num_fields + i, j) = row_block.release();
+      }
+
+      // Column: s l(v) in the equation of the field variable. Its entries at essentially
+      // constrained true DoFs of the field are zeroed, as those rows are identities.
+      if (_cmplx_scalar_coupling_lfs.Has(field_var_name) &&
+          _cmplx_scalar_coupling_lfs.GetRef(field_var_name).Has(scalar_var_name))
+      {
+        auto & lf = _cmplx_scalar_coupling_lfs.GetRef(field_var_name).GetRef(scalar_var_name);
+        mfem::Vector column_real(fespace.GetTrueVSize()), column_imag(fespace.GetTrueVSize());
+        lf.real().ParallelAssemble(column_real);
+        lf.imag().ParallelAssemble(column_imag);
+        auto column_block = ComplexSystemBlock(scalarColumnMatrix(fespace, column_real),
+                                               scalarColumnMatrix(fespace, column_imag));
+        column_block->EliminateRows(ess_tdof_lists[j]);
+        _h_blocks(j, num_fields + i) = column_block.release();
+      }
+    }
+  }
 }
 
 // Equation system Mult
@@ -447,6 +644,7 @@ ComplexEquationSystem::SetTrialVariablesFromTrueVectors(const mfem::BlockVector 
     trueX.GetBlock(i).SyncMemory(trueX);
     _complex_gfuncs->Get(trial_var_name)->Distribute(&(trueX.GetBlock(i)));
   }
+  SetScalarVariablesFromTrueVectors(trueX);
   // Solution variables changed: stored projections of solution-dependent coefficients are stale.
   if (_coefficient_manager)
     _coefficient_manager->markSolutionChanged();

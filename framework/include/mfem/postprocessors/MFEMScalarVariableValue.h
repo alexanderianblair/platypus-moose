@@ -26,7 +26,7 @@ public:
   void initialize() override {}
   void execute() override {}
 
-  PostprocessorValue getValue() const override final { return _value(0); }
+  PostprocessorValue getValue() const override final { return _value(_component); }
 
 private:
   /// Return the replicated value of the scalar variable, erroring if it is not one
@@ -34,6 +34,8 @@ private:
 
   /// Replicated value of the scalar variable
   const mfem::Vector & _value;
+  /// Index in the value of the reported part: 0 for the real part, 1 for the imaginary part
+  const int _component;
 };
 
 #endif

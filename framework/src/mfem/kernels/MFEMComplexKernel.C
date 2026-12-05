@@ -27,4 +27,10 @@ MFEMComplexKernel::validParams()
 
 MFEMComplexKernel::MFEMComplexKernel(const InputParameters & parameters) : MFEMKernel(parameters) {}
 
+MFEMComplexKernel::MFEMComplexKernel(const InputParameters & parameters,
+                                     const VariableName & mesh_var_name)
+  : MFEMKernel(parameters, mesh_var_name)
+{
+}
+
 #endif

@@ -19,19 +19,20 @@
 
 /**
  * Utilities for the true-DoF representation of MFEM scalar variables. Each scalar variable is a
- * single global unknown whose true DoF is owned by rank 0, while its value is replicated on all
- * ranks.
+ * single global unknown, real or complex, whose true DoFs, one for each real component, are owned
+ * by rank 0, while its value is replicated on all ranks.
  */
 namespace Moose::MFEM
 {
-/// Number of true DoFs of a scalar variable owned by this rank.
+/// Number of true DoFs owned by this rank for each real component of a scalar variable.
 int scalarTrueVSize(MPI_Comm comm);
 
-/// Copy the replicated value of a scalar variable into its true-DoF block.
+/// Copy the replicated value of a scalar variable, with one entry for each real component, into
+/// its true-DoF block.
 void scalarValueToTrueVector(const mfem::Vector & value, mfem::Vector & true_block, MPI_Comm comm);
 
-/// Set the replicated value of a scalar variable from its true-DoF block by broadcasting the
-/// entry owned by rank 0.
+/// Set the replicated value of a scalar variable, with one entry for each real component, from
+/// its true-DoF block by broadcasting the entries owned by rank 0.
 void
 scalarValueFromTrueVector(const mfem::Vector & true_block, mfem::Vector & value, MPI_Comm comm);
 

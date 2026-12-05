@@ -27,7 +27,6 @@ namespace Moose::MFEM
 {
 struct SolutionState;
 }
-
 class MFEMProblem : public ExternalProblem
 {
 public:
@@ -182,6 +181,20 @@ public:
   void addImagComponentToKernel(const std::string & kernel_name,
                                 const std::string & name,
                                 InputParameters & parameters);
+
+  /**
+   * Adds a real component scalar kernel to the parent MFEMComplexScalarKernel.
+   */
+  void addRealComponentToScalarKernel(const std::string & kernel_name,
+                                      const std::string & name,
+                                      InputParameters & parameters);
+
+  /**
+   * Adds an imaginary component scalar kernel to the parent MFEMComplexScalarKernel.
+   */
+  void addImagComponentToScalarKernel(const std::string & kernel_name,
+                                      const std::string & name,
+                                      InputParameters & parameters);
 
   /**
    * Adds a real component BC to the parent MFEMComplexIntegratedBC.

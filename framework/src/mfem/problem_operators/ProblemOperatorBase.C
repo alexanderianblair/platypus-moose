@@ -60,9 +60,10 @@ ProblemOperatorBase::Init()
   _true_solution.Update(_block_true_offsets_trial);
   for (const auto i : index_range(_trial_variables))
     _true_solution.GetBlock(i) = _trial_variables[i]->GetTrueVector();
+  // The blocks of scalar variables follow those of the real or complex field variables
   for (const auto i : index_range(_scalar_var_names))
     scalarValueToTrueVector(_problem_data.scalar_variables.GetRef(_scalar_var_names[i]),
-                            _true_solution.GetBlock(_trial_variables.size() + i),
+                            _true_solution.GetBlock(_trial_var_names.size() + i),
                             _problem_data.comm);
   // Sync the flags from the global vector with the sub-vectors (copies to global vector location)
   _true_solution.SyncFromBlocks();
@@ -87,7 +88,7 @@ ProblemOperatorBase::SetTrialVariablesFromTrueVectors()
   }
   for (const auto i : index_range(_scalar_var_names))
   {
-    const auto block = _trial_variables.size() + i;
+    const auto block = _trial_var_names.size() + i;
     mfem::Vector true_block(*_trial_true_vector,
                             _block_true_offsets_trial[block],
                             _block_true_offsets_trial[block + 1] -

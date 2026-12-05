@@ -14,8 +14,8 @@
 #include "MooseObjectAction.h"
 #include "MFEMProblem.h"
 /**
- * This class allows us to introduce the kernels that will be
- * the real and imaginary components of MFEMComplexKernels
+ * This class allows us to introduce the kernels and scalar kernels that will be
+ * the real and imaginary components of MFEMComplexKernels and MFEMComplexScalarKernels
  */
 class AddMFEMComplexKernelComponentAction : public MooseObjectAction
 {

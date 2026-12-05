@@ -11,6 +11,7 @@
 
 #include "ComplexEquationSystemProblemOperator.h"
 #include "MFEMProblem.h"
+#include "MFEMScalarVariableUtils.h"
 
 namespace Moose::MFEM
 {
@@ -30,35 +31,44 @@ ComplexEquationSystemProblemOperator::SetGridFunctions()
 {
   _trial_var_names = GetEquationSystem()->GetTrialVarNames();
   _test_var_names = GetEquationSystem()->GetTestVarNames();
+  _scalar_var_names = GetEquationSystem()->GetScalarVarNames();
 
   _cmplx_trial_variables = _problem_data.cmplx_gridfunctions.Get(_trial_var_names);
   _cmplx_test_variables = _problem_data.cmplx_gridfunctions.Get(_test_var_names);
 
-  // Set operator size and block structure for trial spaces
-  _block_true_offsets_trial.SetSize(_cmplx_trial_variables.size() + 1);
+  // Complex scalar variables have true DoFs for their real and imaginary parts
+  const auto scalar_true_vsize = 2 * scalarTrueVSize(_problem_data.comm);
+
+  // Set operator size and block structure for trial spaces, with the blocks of scalar variables
+  // following those of fields
+  _block_true_offsets_trial.SetSize(_cmplx_trial_variables.size() + _scalar_var_names.size() + 1);
   _block_true_offsets_trial[0] = 0;
   for (const auto ind : index_range(_cmplx_trial_variables))
   {
     _block_true_offsets_trial[ind + 1] =
         2 * _cmplx_trial_variables.at(ind)->ParFESpace()->TrueVSize();
   }
+  for (const auto ind : index_range(_scalar_var_names))
+    _block_true_offsets_trial[_cmplx_trial_variables.size() + ind + 1] = scalar_true_vsize;
   _block_true_offsets_trial.PartialSum();
 
   // Set operator size and block structure for test spaces
-  _block_true_offsets_test.SetSize(_cmplx_test_variables.size() + 1);
+  _block_true_offsets_test.SetSize(_cmplx_test_variables.size() + _scalar_var_names.size() + 1);
   _block_true_offsets_test[0] = 0;
   for (const auto ind : index_range(_cmplx_test_variables))
   {
     _block_true_offsets_test[ind + 1] =
         2 * _cmplx_test_variables.at(ind)->ParFESpace()->TrueVSize();
   }
+  for (const auto ind : index_range(_scalar_var_names))
+    _block_true_offsets_test[_cmplx_test_variables.size() + ind + 1] = scalar_true_vsize;
   _block_true_offsets_test.PartialSum();
 
   _true_x.Update(_block_true_offsets_trial);
   _true_rhs.Update(_block_true_offsets_test);
 
-  width = _block_true_offsets_trial[_cmplx_trial_variables.size()];
-  height = _block_true_offsets_test[_cmplx_test_variables.size()];
+  width = _block_true_offsets_trial.Last();
+  height = _block_true_offsets_test.Last();
 }
 
 void

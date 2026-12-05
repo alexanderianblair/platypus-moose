@@ -78,7 +78,7 @@ TimeDependentEquationSystem::AddScalarCouplingKernel(
   const auto & trial_var_name =
       _time_derivative_map.getTimeIntegralName(kernel->getTrialVariableName());
   const auto & test_var_name = kernel->getTestVariableName();
-  RegisterScalarCouplingKernelVariables(*kernel, trial_var_name);
+  RegisterScalarCouplingKernelVariables(test_var_name, trial_var_name, kernel->isScalarTest());
   AddToNestedMap(_td_scalar_coupling_kernels_map, test_var_name, trial_var_name, std::move(kernel));
 }
 

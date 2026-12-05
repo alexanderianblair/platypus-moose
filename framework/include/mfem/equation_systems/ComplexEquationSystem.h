@@ -20,6 +20,8 @@
 #include "MFEMComplexEssentialBC.h"
 #include "MFEMComplexEssentialConstraint.h"
 #include "MFEMMixedBilinearFormKernel.h"
+#include "MFEMComplexScalarKernel.h"
+#include "MFEMComplexScalarCouplingKernel.h"
 
 namespace Moose::MFEM
 {
@@ -71,6 +73,12 @@ public:
 
   /// Add complex essential (volumetric) constraints
   void AddComplexEssentialConstraint(std::shared_ptr<MFEMComplexEssentialConstraint> constraint);
+
+  /// Add complex scalar kernels, erroring for scalar kernels that are not complex
+  virtual void AddScalarKernel(std::shared_ptr<MFEMScalarKernel> kernel) override;
+
+  /// Add complex kernels coupling complex field and scalar variables
+  void AddComplexScalarCouplingKernel(std::shared_ptr<MFEMComplexScalarCouplingKernel> kernel);
 
   bool HasEssentialConstraints(const std::string & var_name) const override;
 
@@ -127,6 +135,15 @@ public:
   bool IsComplex() const override { return true; }
 
 protected:
+  /// Build the complex coupling linear forms, scalar-scalar coefficients and scalar right hand
+  /// sides arising from complex scalar and scalar coupling kernels
+  virtual void BuildScalarForms() override;
+
+  /// Form the blocks of the system matrix, and the parts of the solution and right hand side
+  /// vectors, involving complex scalar variables. Each scalar variable has one block holding its
+  /// real and imaginary parts, as each complex field variable does.
+  virtual void FormScalarBlocks(mfem::BlockVector & trueX, mfem::BlockVector & trueRHS) override;
+
   // Complex Linear and Bilinear Forms
   NamedFieldsMap<mfem::ParSesquilinearForm> _slfs;
   NamedFieldsMap<mfem::ParComplexLinearForm> _clfs;
@@ -153,6 +170,23 @@ protected:
 
   // Pointer to complex GridFunctions to enable updates during nonlinear iterations
   Moose::MFEM::ComplexGridFunctions * _complex_gfuncs;
+
+  /// Complex scalar kernels, named according to test and trial variables.
+  NamedFieldsMap<NamedFieldsMap<std::vector<std::shared_ptr<MFEMComplexScalarKernel>>>>
+      _cmplx_scalar_kernels_map;
+  /// Complex kernels coupling field and scalar variables, named according to test and trial
+  /// variables.
+  NamedFieldsMap<NamedFieldsMap<std::vector<std::shared_ptr<MFEMComplexScalarCouplingKernel>>>>
+      _cmplx_scalar_coupling_kernels_map;
+  /// Complex linear forms of field/scalar couplings, named according to test and trial variables.
+  /// Each is on the space of whichever of the two is the field variable.
+  NamedFieldsMap<NamedFieldsMap<mfem::ParComplexLinearForm>> _cmplx_scalar_coupling_lfs;
+  /// Imaginary parts of the coefficients of scalar trial variables in the equations of scalar test
+  /// variables, whose real parts are held in _scalar_matrix
+  mfem::DenseMatrix _scalar_matrix_imag;
+  /// Imaginary parts of the right hand sides of the equations of the scalar variables, whose real
+  /// parts are held in _scalar_rhs
+  mfem::Vector _scalar_rhs_imag;
 };
 
 template <class FormType>

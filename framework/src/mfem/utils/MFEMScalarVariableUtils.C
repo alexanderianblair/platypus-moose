@@ -11,6 +11,7 @@
 
 #include "MFEMScalarVariableUtils.h"
 #include "libmesh/int_range.h"
+#include <algorithm>
 using libMesh::make_range;
 
 namespace
@@ -46,16 +47,15 @@ void
 scalarValueToTrueVector(const mfem::Vector & value, mfem::Vector & true_block, MPI_Comm comm)
 {
   if (scalarTrueVSize(comm))
-    true_block.HostWrite()[0] = value.HostRead()[0];
+    std::copy_n(value.HostRead(), value.Size(), true_block.HostWrite());
 }
 
 void
 scalarValueFromTrueVector(const mfem::Vector & true_block, mfem::Vector & value, MPI_Comm comm)
 {
-  auto * const value_data = value.HostReadWrite();
   if (scalarTrueVSize(comm))
-    value_data[0] = true_block.HostRead()[0];
-  MPI_Bcast(value_data, 1, mfem::MPITypeMap<mfem::real_t>::mpi_type, 0, comm);
+    std::copy_n(true_block.HostRead(), value.Size(), value.HostWrite());
+  MPI_Bcast(value.HostReadWrite(), value.Size(), mfem::MPITypeMap<mfem::real_t>::mpi_type, 0, comm);
 }
 
 std::unique_ptr<mfem::HypreParMatrix>

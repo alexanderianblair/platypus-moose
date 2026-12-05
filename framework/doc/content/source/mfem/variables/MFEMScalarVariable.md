@@ -17,7 +17,8 @@ with kernels such as [MFEMDomainScalarCouplingKernel.md] and
 
 The value of a scalar variable is replicated on every rank, and in the solve it occupies one
 block, owned by rank 0, of the monolithic system matrix. Scalar variables require legacy
-assembly, and are supported in real-valued steady and transient problems. As the coupled systems
+assembly, and are supported in real-valued steady and transient problems. Complex-valued problems
+use [MFEMComplexScalarVariable.md] instead. As the coupled systems
 are usually saddle point problems, such as those with Lagrange multipliers, a direct solver such
 as [MFEMMUMPS.md] is typically required. A coupling over a large part of the mesh adds a row
 with as many entries as the field has degrees of freedom there, all owned by rank 0, and a
@@ -29,7 +30,7 @@ holding the time derivative is added, named `d<name>_dt` unless set by
 [!param](/Variables/MFEMScalarVariable/time_derivative). The value of a scalar variable is reported
 by [MFEMScalarVariableValue.md].
 
-Declaring a MOOSE variable of the `SCALAR` family in an `MFEMProblem` creates an
+Declaring a MOOSE variable of the `SCALAR` family in a real-valued `MFEMProblem` creates an
 `MFEMScalarVariable`.
 
 ## Example Input File Syntax

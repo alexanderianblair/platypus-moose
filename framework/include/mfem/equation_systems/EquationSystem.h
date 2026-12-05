@@ -246,10 +246,12 @@ protected:
   /// derivatives to the variables they are derivatives of
   void RegisterScalarKernelVariables(const MFEMScalarKernel & kernel,
                                      const std::string & trial_var_name);
-  /// Record the variables a scalar coupling kernel acts on, given its trial variable after mapping
-  /// time derivatives to the variables they are derivatives of
-  void RegisterScalarCouplingKernelVariables(const MFEMScalarCouplingKernel & kernel,
-                                             const std::string & trial_var_name);
+  /// Record the variables a kernel coupling field and scalar variables acts on, given its trial
+  /// variable after mapping time derivatives to the variables they are derivatives of, and whether
+  /// its test variable is the scalar variable
+  void RegisterScalarCouplingKernelVariables(const std::string & test_var_name,
+                                             const std::string & trial_var_name,
+                                             bool scalar_test);
   /// Append @p name to @p names unless already present
   static void AddNameIfMissing(std::vector<std::string> & names, const std::string & name);
   /// Error unless every scalar variable both has an equation and is acted on in this system, and
@@ -282,9 +284,13 @@ protected:
   /// Whether @p var_name names a scalar variable rather than a field variable
   bool IsScalarVariable(const std::string & var_name) const;
 
+  /// Update the scalar variables from their blocks, following those of the field variables, of the
+  /// solution vector after solve
+  void SetScalarVariablesFromTrueVectors(const mfem::BlockVector & trueX) const;
+
   /// Form the blocks of the system matrix, and the parts of the solution and right hand side
   /// vectors, involving scalar variables
-  void FormScalarBlocks(mfem::BlockVector & trueX, mfem::BlockVector & trueRHS);
+  virtual void FormScalarBlocks(mfem::BlockVector & trueX, mfem::BlockVector & trueRHS);
 
   /// Form linear components of system based on on- and off-diagonal bilinear form
   /// contributions, populate solution and RHS vectors of true DoFs, and apply constraints.

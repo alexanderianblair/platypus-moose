@@ -26,7 +26,12 @@ MFEMScalarVariable::validParams()
 }
 
 MFEMScalarVariable::MFEMScalarVariable(const InputParameters & parameters)
-  : MFEMVariableBase(parameters), _value(std::make_shared<mfem::Vector>(1))
+  : MFEMScalarVariable(parameters, 1)
+{
+}
+
+MFEMScalarVariable::MFEMScalarVariable(const InputParameters & parameters, int num_components)
+  : MFEMVariableBase(parameters), _value(std::make_shared<mfem::Vector>(num_components))
 {
   if (getParam<MooseEnum>("order") != "FIRST")
     paramError("order", "MFEM scalar variables have a single component, so must be FIRST order.");

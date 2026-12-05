@@ -13,6 +13,8 @@
 #include "MFEMComplexIntegratedBC.h"
 #include "MFEMComplexEssentialBC.h"
 #include "MFEMComplexKernel.h"
+#include "MFEMComplexScalarCouplingKernel.h"
+#include "MFEMScalarCouplingKernel.h"
 #include "MFEMComplexEssentialConstraint.h"
 
 registerMooseObject("MooseApp", MFEMComplexWeakForm);
@@ -52,8 +54,15 @@ MFEMComplexWeakForm::addBoundaryCondition(const std::string & name,
 void
 MFEMComplexWeakForm::addKernel(const std::string & name, std::shared_ptr<MFEMKernel> kernel)
 {
-  if (auto complex_kernel = std::dynamic_pointer_cast<MFEMComplexKernel>(kernel))
+  if (auto coupling_kernel = std::dynamic_pointer_cast<MFEMComplexScalarCouplingKernel>(kernel))
+    complexEquationSystem().AddComplexScalarCouplingKernel(std::move(coupling_kernel));
+  else if (auto complex_kernel = std::dynamic_pointer_cast<MFEMComplexKernel>(kernel))
     complexEquationSystem().AddComplexKernel(std::move(complex_kernel));
+  else if (std::dynamic_pointer_cast<MFEMScalarCouplingKernel>(kernel))
+    mooseError("Kernel '",
+               name,
+               "' couples field and scalar variables in a complex problem, so must be an "
+               "MFEMComplexScalarCouplingKernel holding kernels for the real and imaginary parts.");
   else
     mooseError("Unsupported kernel of name '", name, "' detected.");
 }

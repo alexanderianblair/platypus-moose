@@ -533,6 +533,8 @@ addActionTypes(Syntax & syntax)
   addTaskDependency("add_mfem_complex_bc_components", "add_mfem_fespaces");
   addTaskDependency("add_mfem_complex_kernel_components", "add_kernel");
   addTaskDependency("add_mfem_complex_bc_components", "add_bc");
+  registerMooseObjectTask("add_mfem_complex_scalar_kernel_components", ScalarKernel, false);
+  addTaskDependency("add_mfem_complex_scalar_kernel_components", "add_scalar_kernel");
 
   // set mesh FE space
   registerTask("set_mesh_fe_space", true);
@@ -551,6 +553,7 @@ addActionTypes(Syntax & syntax)
   addTaskDependency("add_mfem_weak_forms", "add_constraint");
   addTaskDependency("add_mfem_weak_forms", "add_mfem_complex_kernel_components");
   addTaskDependency("add_mfem_weak_forms", "add_mfem_complex_bc_components");
+  addTaskDependency("add_mfem_weak_forms", "add_mfem_complex_scalar_kernel_components");
   addTaskDependency("add_mfem_weak_forms", "add_mfem_fespace_hierarchies");
 
   // build MFEM EquationSystems from MFEMWeakForms used in this problem
@@ -872,6 +875,9 @@ associateSyntaxInner(Syntax & syntax, ActionFactory & /*action_factory*/)
       "AddMFEMComplexKernelComponentAction", "Kernels/*/*", "add_mfem_complex_kernel_components");
   registerSyntaxTask(
       "AddMFEMComplexBCComponentAction", "BCs/*/*", "add_mfem_complex_bc_components");
+  registerSyntaxTask("AddMFEMComplexKernelComponentAction",
+                     "ScalarKernels/*/*",
+                     "add_mfem_complex_scalar_kernel_components");
   registerSyntaxTask("AddMFEMSolverAction", "Solvers/*", "add_mfem_solver");
   syntax.registerSyntaxType("Solvers/*", "MFEMSolverName");
   registerSyntaxTask(

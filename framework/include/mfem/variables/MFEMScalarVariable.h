@@ -27,8 +27,13 @@ public:
 
   MFEMScalarVariable(const InputParameters & parameters);
 
-  /// Returns a shared pointer to the replicated value of the scalar variable.
+  /// Returns a shared pointer to the replicated value of the scalar variable, with one entry for
+  /// each real component.
   std::shared_ptr<mfem::Vector> getValue() const { return _value; }
+
+protected:
+  /// Construct a scalar variable whose value has @p num_components real components.
+  MFEMScalarVariable(const InputParameters & parameters, int num_components);
 
 private:
   /// Replicated value of the scalar variable.

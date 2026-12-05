@@ -47,6 +47,11 @@ public:
 
   std::shared_ptr<MFEMKernel> _real_kernel{nullptr};
   std::shared_ptr<MFEMKernel> _imag_kernel{nullptr};
+
+protected:
+  /// Construct a kernel restricted on the mesh of @p mesh_var_name rather than on that of its test
+  /// variable, for kernels whose test variable has no mesh.
+  MFEMComplexKernel(const InputParameters & parameters, const VariableName & mesh_var_name);
 };
 
 #endif

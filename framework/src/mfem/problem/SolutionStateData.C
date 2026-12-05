@@ -74,8 +74,13 @@ dataStore(std::ostream & stream, Moose::MFEM::SolutionState & /*state*/, void * 
   {
     auto stored_name = name;
     dataStore(stream, stored_name, context);
-    auto stored_value = value->HostRead()[0];
-    dataStore(stream, stored_value, context);
+    // One entry for each real component
+    const auto * const value_data = value->HostRead();
+    for (const auto i : make_range(value->Size()))
+    {
+      auto stored_value = value_data[i];
+      dataStore(stream, stored_value, context);
+    }
   }
 }
 
@@ -112,7 +117,10 @@ dataLoad(std::istream & stream, Moose::MFEM::SolutionState & /*state*/, void * c
   {
     std::string name;
     dataLoad(stream, name, context);
-    dataLoad(stream, data->scalar_variables.GetRef(name).HostWrite()[0], context);
+    auto & value = data->scalar_variables.GetRef(name);
+    auto * const value_data = value.HostWrite();
+    for (const auto j : make_range(value.Size()))
+      dataLoad(stream, value_data[j], context);
   }
 }
 
