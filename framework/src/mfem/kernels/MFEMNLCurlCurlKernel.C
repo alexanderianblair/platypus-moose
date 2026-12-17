@@ -11,14 +11,27 @@
 
 #include "MFEMNLCurlCurlKernel.h"
 #include "MFEMProblem.h"
+#include "JacobianIntegrator.h"
+#include "MixedScalarVectorCurlIntegrator.h"
 #include "NLCurlCurlIntegrator.h"
 
 registerMooseObject("MooseApp", MFEMNLCurlCurlKernel);
 
+namespace
+{
+/// Default rule of mfem::CurlCurlIntegrator
+const mfem::IntegrationRule &
+curlCurlRule(const mfem::FiniteElement & fe)
+{
+  const auto order = 2 * fe.GetOrder() - (fe.Space() == mfem::FunctionSpace::Pk ? 2 : 0);
+  return mfem::IntRules.Get(fe.GetGeomType(), order);
+}
+}
+
 InputParameters
 MFEMNLCurlCurlKernel::validParams()
 {
-  InputParameters params = MFEMKernel::validParams();
+  InputParameters params = MFEMNLCoupledCoefficientKernel::validParams();
   params.addClassDescription(
       "Adds the domain integrator to an MFEM problem for the nonlinear form "
       "$(k(|\\vec \\nabla \\times \\vec u|) \\vec \\nabla \\times \\vec u, \\vec \\nabla \\times "
@@ -44,12 +57,14 @@ MFEMNLCurlCurlKernel::validParams()
 }
 
 MFEMNLCurlCurlKernel::MFEMNLCurlCurlKernel(const InputParameters & parameters)
-  : MFEMKernel(parameters),
+  : MFEMNLCoupledCoefficientKernel(parameters),
     _k_coef(getScalarCoefficient("k_coefficient")),
     _curlu_dk_dcurlu_coef(getScalarCoefficient("curlu_dk_dcurlu_coefficient")),
     _curlu_vec_coef(getVectorCoefficientByName(getTrialVariableName() + "_curl")),
     _curlu_zero_tol(getParam<mfem::real_t>("curlu_zero_tol"))
 {
+  for (const auto & [coupled_var_name, dk_dcoupled_coef] : _dk_dcoupled_coefs)
+    _dk_dcoupled_curlu_coefs.try_emplace(coupled_var_name, *dk_dcoupled_coef, _curlu_vec_coef);
 }
 
 mfem::NonlinearFormIntegrator *
@@ -57,6 +72,17 @@ MFEMNLCurlCurlKernel::createNLIntegrator()
 {
   return new Moose::MFEM::NLCurlCurlIntegrator(
       _k_coef, _curlu_dk_dcurlu_coef, _curlu_vec_coef, _curlu_zero_tol);
+}
+
+mfem::BilinearFormIntegrator *
+MFEMNLCurlCurlKernel::createNLJacobianIntegrator(const std::string & jacobian_var_name)
+{
+  const auto it = _dk_dcoupled_curlu_coefs.find(jacobian_var_name);
+  if (it == _dk_dcoupled_curlu_coefs.end())
+    return nullptr;
+  // ((dk/dc) curl u dc, curl v)
+  return new Moose::MFEM::JacobianIntegrator<Moose::MFEM::MixedScalarVectorCurlIntegrator>(
+      curlCurlRule, it->second, /*transpose=*/false);
 }
 
 #endif

@@ -43,6 +43,32 @@ method as shown below
 
 where $\mathbf{J}$ is the Jacobian, and $\delta \vec{u}$ is the incremental solution.
 
+## Systems of several variables
+
+An equation system of several variables has one residual block $\vec{R}_i$ for each test variable and
+one Jacobian block $\mathbf{J}_{ij} = \partial \vec{R}_i / \partial \vec{u}_j$ for each pair of test and
+trial variables. The terms that kernels and integrated boundary conditions add to the weak form of
+test variable $i$ are supplied by the following methods, each of which returns an MFEM integrator.
+
+| Method | Term | Evaluated | Contribution to the Jacobian |
+| - | - | - | - |
+| `createLFIntegrator()` | Source on the RHS | Once per solve | None |
+| `createBFIntegrator()` | Linear in the trial variable $j$ | Once per solve | $\mathbf{J}_{ij}$ |
+| `createNLIntegrator()` | Nonlinear in the test variable $i$ | At each iterate | $\mathbf{J}_{ii}$, from the gradient of the integrator |
+| `createNLLFIntegrator()` | Source on the RHS with solution-dependent coefficients | At each iterate | None |
+| `createNLBFIntegrator()` | Linear in the trial variable $j$ with solution-dependent coefficients | At each iterate | $\mathbf{J}_{ij}$, with its coefficients held fixed |
+
+The remaining contributions to the Jacobian, from the derivatives of the coefficients with respect to
+any variable $k$, are supplied by `createNLJacobianIntegrator()`. Its integrator must give the
+derivative of the terms on the LHS minus those on the RHS, so has the opposite sign for sources. These
+contributions affect only the rate at which Newton's method converges, not the solution it converges
+to. They should be evaluated with the same quadrature rule as the term they are the derivative of.
+
+A term whose coefficients depend on the solution must not be supplied by `createLFIntegrator()` or
+`createBFIntegrator()`, as its coefficients would be fixed at the values they had before the solve.
+Terms that act on time derivatives and those of DG kernels cannot currently have solution-dependent
+coefficients.
+
 !if-end!
 
 !else

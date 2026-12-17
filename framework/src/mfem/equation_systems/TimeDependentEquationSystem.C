@@ -181,6 +181,22 @@ TimeDependentEquationSystem::BuildNonlinearForms()
     ApplyDomainNLFIntegrators(test_var_name, nlf, _kernels_map, _dt);
     ApplyBoundaryNLFIntegrators(test_var_name, nlf, _integrated_bc_map, _dt);
   }
+  BuildSolutionDependentForms(_dt);
+
+  // The previous state that time derivative terms act on is eliminated once per solve, so their
+  // coefficients cannot change between nonlinear iterates.
+  for (const auto & [test_var_name, trial_kernels] : _td_kernels_map)
+    for (const auto & [_, kernels] : *trial_kernels)
+      for (auto & kernel : *kernels)
+        if (std::unique_ptr<mfem::BilinearFormIntegrator>(kernel->createNLBFIntegrator()))
+          mooseError("Kernel '",
+                     kernel->name(),
+                     "', which acts on the time derivative '",
+                     kernel->getTrialVariableName(),
+                     "' in the equation of '",
+                     test_var_name,
+                     "', has solution-dependent coefficients. These are not currently supported "
+                     "for terms acting on time derivatives.");
 }
 
 void

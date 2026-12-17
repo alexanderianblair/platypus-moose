@@ -23,6 +23,8 @@
 #include "ScaleIntegrator.h"
 #include "NLScaleIntegrator.h"
 
+#include <variant>
+
 namespace Moose::MFEM
 {
 class CoefficientManager;
@@ -215,6 +217,9 @@ protected:
   virtual void BuildLinearForms();
   /// Build non-linear action forms
   virtual void BuildNonlinearForms();
+  /// Build the forms re-assembled at each state, which hold the terms whose coefficients depend on
+  /// the solution. The terms they add to the residual and Jacobian are multiplied by scale_factor.
+  void BuildSolutionDependentForms(mfem::real_t scale_factor);
   /// Build bilinear forms (diagonal Jacobian contributions)
   virtual void BuildBilinearForms();
   /// Build mixed bilinear forms (off-diagonal Jacobian contributions)
@@ -238,6 +243,29 @@ protected:
                                 mfem::BlockVector & trueRHS);
   /// Compute Jacobian matrix at the provided vector of true DoFs of trial variables
   void FormJacobianMatrix(const mfem::Vector & u);
+  /// Add scale_factor * contribution to block (i, j) of the Jacobian
+  void AddToJacobianBlock(int i,
+                          int j,
+                          const mfem::HypreParMatrix & contribution,
+                          mfem::real_t scale_factor);
+  /// Add the terms with solution-dependent coefficients to the residual of the i-th test variable,
+  /// evaluated at the state held by the gridfunctions
+  void AddSolutionDependentResidual(int i, mfem::Vector & residual) const;
+
+  ///@{ Add an integrator to a form, with the restrictions of the object that created it
+  template <class FormType>
+  static void
+  AddBLFIntegrator(FormType & form, MFEMKernel & kernel, mfem::BilinearFormIntegrator * integ);
+  template <class FormType>
+  static void
+  AddBLFIntegrator(FormType & form, MFEMIntegratedBC & bc, mfem::BilinearFormIntegrator * integ);
+  static void AddLFIntegrator(mfem::ParLinearForm & form,
+                              MFEMKernel & kernel,
+                              mfem::LinearFormIntegrator * integ);
+  static void AddLFIntegrator(mfem::ParLinearForm & form,
+                              MFEMIntegratedBC & bc,
+                              mfem::LinearFormIntegrator * integ);
+  ///@}
 
   /**
    * Template method for applying BilinearFormIntegrators on domains from kernels to a BilinearForm,
@@ -328,6 +356,26 @@ protected:
   NamedFieldsMap<mfem::ParNonlinearForm> _nlfs;
   NamedFieldsMap<NamedFieldsMap<mfem::ParMixedBilinearForm>> _mblfs; // named according to trial var
 
+  /// A bilinear form if its trial and test variables are the same, and a mixed one otherwise
+  using BilinearFormVariant = std::variant<std::unique_ptr<mfem::ParBilinearForm>,
+                                           std::unique_ptr<mfem::ParMixedBilinearForm>>;
+  /// Terms in the weak form of one test variable whose coefficients depend on the solution. They are
+  /// held in (bi)linear forms, re-assembled at each state, so that they can use any assembly level
+  /// those forms support.
+  struct SolutionDependentForms
+  {
+    /// Sources on the RHS. Null if there are none.
+    std::unique_ptr<mfem::ParLinearForm> source;
+    /// Terms on the LHS linear in each coupled variable, labelled by its name
+    std::map<std::string, BilinearFormVariant> action;
+    /// Derivatives with respect to each trial variable, labelled by its name
+    std::map<std::string, BilinearFormVariant> jacobian;
+  };
+  /// Solution-dependent terms in the weak form of each test variable, ordered as _test_var_names
+  std::vector<SolutionDependentForms> _solution_dependent_forms;
+  /// Factor multiplying all solution-dependent terms
+  mfem::real_t _solution_dependent_scale = 1.0;
+
   /// Gridfunctions holding essential constraints from Dirichlet BCs
   std::vector<std::unique_ptr<mfem::ParGridFunction>> _var_ess_constraints;
   std::vector<mfem::Array<int>> _ess_tdof_lists;
@@ -391,6 +439,30 @@ EquationSystem::CheckConstrainedVariablesAreTrialVariables(
 
 template <class FormType>
 void
+EquationSystem::AddBLFIntegrator(FormType & form,
+                                 MFEMKernel & kernel,
+                                 mfem::BilinearFormIntegrator * integ)
+{
+  kernel.isDGKernel()              ? form.AddInteriorFaceIntegrator(integ)
+  : kernel.isSubdomainRestricted() ? form.AddDomainIntegrator(integ, kernel.getSubdomainMarkers())
+                                   : form.AddDomainIntegrator(integ);
+}
+
+template <class FormType>
+void
+EquationSystem::AddBLFIntegrator(FormType & form,
+                                 MFEMIntegratedBC & bc,
+                                 mfem::BilinearFormIntegrator * integ)
+{
+  bc.isDGBC()                 ? bc.isBoundaryRestricted()
+                                    ? form.AddBdrFaceIntegrator(integ, bc.getBoundaryMarkers())
+                                    : form.AddBdrFaceIntegrator(integ)
+                  : bc.isBoundaryRestricted() ? form.AddBoundaryIntegrator(integ, bc.getBoundaryMarkers())
+                              : form.AddBoundaryIntegrator(integ);
+}
+
+template <class FormType>
+void
 EquationSystem::ApplyDomainBLFIntegrators(
     const std::string & trial_var_name,
     const std::string & test_var_name,
@@ -409,10 +481,7 @@ EquationSystem::ApplyDomainBLFIntegrators(
       {
         if (scale_factor.has_value())
           integ = new ScaleIntegrator(integ, scale_factor.value(), true);
-        kernel->isDGKernel() ? form->AddInteriorFaceIntegrator(std::move(integ))
-        : kernel->isSubdomainRestricted()
-            ? form->AddDomainIntegrator(std::move(integ), kernel->getSubdomainMarkers())
-            : form->AddDomainIntegrator(std::move(integ));
+        AddBLFIntegrator(*form, *kernel, integ);
       }
     }
   }
@@ -440,12 +509,7 @@ EquationSystem::ApplyBoundaryBLFIntegrators(
       {
         if (scale_factor.has_value())
           integ = new ScaleIntegrator(integ, scale_factor.value(), true);
-        bc->isDGBC() ? bc->isBoundaryRestricted()
-                           ? form->AddBdrFaceIntegrator(std::move(integ), bc->getBoundaryMarkers())
-                           : form->AddBdrFaceIntegrator(std::move(integ))
-        : bc->isBoundaryRestricted()
-            ? form->AddBoundaryIntegrator(std::move(integ), bc->getBoundaryMarkers())
-            : form->AddBoundaryIntegrator(std::move(integ));
+        AddBLFIntegrator(*form, *bc, integ);
       }
     }
   }

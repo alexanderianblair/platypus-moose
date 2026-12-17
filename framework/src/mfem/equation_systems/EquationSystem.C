@@ -321,8 +321,9 @@ EquationSystem::FormSystemOperator(mfem::OperatorHandle & op,
                                    mfem::BlockVector & trueX,
                                    mfem::BlockVector & trueRHS)
 {
-  mooseAssert(_test_var_names.size() == 1 && _test_var_names.size() == _trial_var_names.size(),
-              "Non-legacy assembly is only supported for single test and trial variable systems");
+  if (IsMultivariate())
+    mooseError(
+        "MFEM equation systems of more than one variable currently require legacy assembly.");
 
   auto & test_var_name = _test_var_names.at(0);
   mfem::Vector aux_x, aux_rhs;
@@ -448,8 +449,104 @@ EquationSystem::ComputeNonlinearResidual(const mfem::Vector & sol, mfem::Vector 
     auto & test_var_name = _test_var_names.at(i);
     auto nlf = _nlfs.GetShared(test_var_name);
     nlf->AddMult(block_solution.GetBlock(i), block_residual.GetBlock(i));
+    AddSolutionDependentResidual(i, block_residual.GetBlock(i));
     block_residual.GetBlock(i).SyncAliasMemory(block_residual);
   }
+}
+
+namespace
+{
+/// Re-assemble a (mixed) bilinear form with the current values of its coefficients
+template <class FormType>
+void
+Reassemble(FormType & form)
+{
+  // An entry that is zero in one state may not be in the next, so zeros are kept in the sparsity
+  // pattern, which ParBilinearForm reuses.
+  const int skip_zeros = 0;
+  form.Update();
+  form.Assemble(skip_zeros);
+  form.Finalize(skip_zeros);
+}
+
+///@{ Form the operator of a (mixed) bilinear form on true DoFs, eliminating essential DoFs
+void
+FormOperator(mfem::ParBilinearForm & form,
+             const mfem::Array<int> & ess_trial_tdofs,
+             const mfem::Array<int> & /*ess_test_tdofs*/,
+             mfem::OperatorHandle & op)
+{
+  form.FormSystemMatrix(ess_trial_tdofs, op);
+}
+
+void
+FormOperator(mfem::ParMixedBilinearForm & form,
+             const mfem::Array<int> & ess_trial_tdofs,
+             const mfem::Array<int> & ess_test_tdofs,
+             mfem::OperatorHandle & op)
+{
+  form.FormRectangularSystemMatrix(ess_trial_tdofs, ess_test_tdofs, op);
+}
+///@}
+}
+
+void
+EquationSystem::AddSolutionDependentResidual(const int i, mfem::Vector & residual) const
+{
+  const auto & forms = _solution_dependent_forms.at(i);
+  if (!forms.source && forms.action.empty())
+    return;
+
+  const auto & fespace = *_test_pfespaces.at(i);
+  mfem::Vector local_residual(fespace.GetVSize()), local_action(fespace.GetVSize());
+  local_residual.UseDevice(true);
+  local_action.UseDevice(true);
+  local_residual = 0.0;
+
+  if (forms.source)
+  {
+    forms.source->Assemble();
+    local_residual -= *forms.source;
+  }
+  for (const auto & [coupled_var_name, form_variant] : forms.action)
+  {
+    const auto & coupled_gf = _gfuncs->GetRef(coupled_var_name);
+    std::visit(
+        [&coupled_gf, &local_action](const auto & form)
+        {
+          Reassemble(*form);
+          form->Mult(coupled_gf, local_action);
+        },
+        form_variant);
+    local_residual += local_action;
+  }
+
+  mfem::Vector true_residual(fespace.GetTrueVSize());
+  true_residual.UseDevice(true);
+  fespace.GetProlongationMatrix()->MultTranspose(local_residual, true_residual);
+  // The residual of constrained DoFs is supplied by the linear operator
+  true_residual.SetSubVector(_ess_tdof_lists.at(i), 0.0);
+  residual.Add(_solution_dependent_scale, true_residual);
+}
+
+void
+EquationSystem::AddToJacobianBlock(const int i,
+                                   const int j,
+                                   const mfem::HypreParMatrix & contribution,
+                                   const mfem::real_t scale_factor)
+{
+  const auto * const block = _jacobian_blocks(i, j);
+  if (block)
+    _jacobian_blocks(i, j) = mfem::Add(1.0, *block, scale_factor, contribution);
+  else
+  {
+    auto * const new_block = new mfem::HypreParMatrix(contribution);
+    *new_block *= scale_factor;
+    _jacobian_blocks(i, j) = new_block;
+  }
+  // Blocks of the linear operator are owned by _h_blocks
+  if (block != _h_blocks(i, j))
+    delete block;
 }
 
 void
@@ -460,25 +557,49 @@ EquationSystem::FormJacobianMatrix(const mfem::Vector & u)
   _jacobian_blocks = nullptr;
 
   const mfem::BlockVector update_vector(const_cast<mfem::Vector &>(u), _block_true_offsets);
+  // Coefficients are evaluated from the gridfunctions, which a nonlinear solver may have left at a
+  // different state, such as the last one tried by a line search.
+  SetTrialVariablesFromTrueVectors(update_vector);
   for (const auto i : index_range(_test_var_names))
   {
     auto test_var_name = _test_var_names.at(i);
-    if (_nlfs.Has(test_var_name))
+    for (const auto j : index_range(_trial_var_names))
+      _jacobian_blocks(i, j) = _h_blocks(i, j);
+
+    // nlf->GetGradient only contributes to on-diagonal blocks
+    auto nlf = _nlfs.Get(test_var_name);
+    if (nlf->GetDNFI()->Size() || nlf->GetBNFI()->Size())
     {
-      auto nlf = _nlfs.Get(test_var_name);
       mfem::HypreParMatrix * nlf_jac =
           dynamic_cast<mfem::HypreParMatrix *>(&nlf->GetGradient(update_vector.GetBlock(i)));
       mooseAssert(nlf_jac,
                   "Jacobian contribution of nonlinear form associated with " + test_var_name +
                       " is not castable into a HypreParMatrix");
-      _jacobian_blocks(i, i) = mfem::ParAdd(_h_blocks(i, i), nlf_jac);
+      AddToJacobianBlock(i, i, *nlf_jac, 1.0);
     }
-    else
-      _jacobian_blocks(i, i) = _h_blocks(i, i);
+
+    const auto & jacobian_forms = _solution_dependent_forms.at(i).jacobian;
     for (const auto j : index_range(_trial_var_names))
-      if (i != j) // nlf->GetGradient only contributes to on-diagonal blocks
-        _jacobian_blocks(i, j) = _h_blocks(i, j);
+      if (const auto it = jacobian_forms.find(_trial_var_names.at(j)); it != jacobian_forms.end())
+      {
+        mfem::OperatorHandle form_jac;
+        std::visit(
+            [this, i, j, &form_jac](const auto & form)
+            {
+              Reassemble(*form);
+              FormOperator(*form, _ess_tdof_lists.at(j), _ess_tdof_lists.at(i), form_jac);
+            },
+            it->second);
+        AddToJacobianBlock(i, j, *form_jac.As<mfem::HypreParMatrix>(), _solution_dependent_scale);
+      }
+
+    // Every contribution to a diagonal block has a unit diagonal on constrained DoFs, so restore
+    // the unit diagonal of their sum.
+    if (_jacobian_blocks(i, i) != _h_blocks(i, i))
+      delete const_cast<mfem::HypreParMatrix *>(_jacobian_blocks(i, i))
+          ->EliminateRowsCols(_ess_tdof_lists.at(i));
   }
+
   // Create monolithic matrix
   _jacobian.Reset(mfem::HypreParMatrixFromBlocks(_jacobian_blocks));
 }
@@ -556,6 +677,84 @@ EquationSystem::BuildNonlinearForms()
     ApplyDomainNLFIntegrators(test_var_name, nlf, _kernels_map, std::nullopt);
     ApplyBoundaryNLFIntegrators(test_var_name, nlf, _integrated_bc_map, std::nullopt);
   }
+  BuildSolutionDependentForms(1.0);
+}
+
+void
+EquationSystem::BuildSolutionDependentForms(const mfem::real_t scale_factor)
+{
+  _solution_dependent_scale = scale_factor;
+  _solution_dependent_forms.clear();
+  _solution_dependent_forms.resize(_test_var_names.size());
+
+  for (const auto i : index_range(_test_var_names))
+  {
+    const auto & test_var_name = _test_var_names.at(i);
+    auto & forms = _solution_dependent_forms.at(i);
+
+    // Add an integrator created by a kernel or integrated BC to the form acting on a given
+    // variable, which is created if it doesn't exist yet
+    const auto add_integrator = [this, i, &test_var_name](auto & variable_forms,
+                                                          const std::string & coupled_var_name,
+                                                          auto & object,
+                                                          mfem::BilinearFormIntegrator * integ)
+    {
+      if constexpr (std::is_base_of_v<MFEMKernel, std::decay_t<decltype(object)>>)
+        if (object.isDGKernel())
+          // The action of the form on faces shared between ranks would need the DoFs of neighboring
+          // ranks
+          mooseError("DG kernel '",
+                     object.name(),
+                     "' has solution-dependent coefficients, which are not currently supported for "
+                     "MFEM DG kernels.");
+
+      const auto [it, inserted] = variable_forms.try_emplace(coupled_var_name);
+      if (inserted)
+      {
+        auto * const fespace = _test_pfespaces.at(i);
+        if (coupled_var_name == test_var_name)
+          it->second = std::make_unique<mfem::ParBilinearForm>(fespace);
+        else
+          it->second = std::make_unique<mfem::ParMixedBilinearForm>(
+              _gfuncs->GetRef(coupled_var_name).ParFESpace(), fespace);
+        std::visit([this](auto & form) { form->SetAssemblyLevel(_assembly_level); }, it->second);
+      }
+      std::visit([&object, integ](auto & form) { AddBLFIntegrator(*form, object, integ); },
+                 it->second);
+    };
+
+    const auto add_object = [this, i, &forms, &add_integrator](auto & object)
+    {
+      if (auto * const integ = object.createNLLFIntegrator())
+      {
+        _non_linear = true;
+        if (!forms.source)
+          forms.source = std::make_unique<mfem::ParLinearForm>(_test_pfespaces.at(i));
+        AddLFIntegrator(*forms.source, object, integ);
+      }
+      if (auto * const integ = object.createNLBFIntegrator())
+      {
+        _non_linear = true;
+        const std::string trial_var_name = object.getTrialVariableName();
+        add_integrator(forms.action, trial_var_name, object, integ);
+        // Derivative of the term with its coefficients held fixed
+        if (VectorContainsName(_trial_var_names, trial_var_name))
+          add_integrator(forms.jacobian, trial_var_name, object, object.createNLBFIntegrator());
+      }
+      for (const auto & trial_var_name : _trial_var_names)
+        if (auto * const integ = object.createNLJacobianIntegrator(trial_var_name))
+          add_integrator(forms.jacobian, trial_var_name, object, integ);
+    };
+
+    if (_kernels_map.Has(test_var_name))
+      for (const auto & [_, kernels] : _kernels_map.GetRef(test_var_name))
+        for (auto & kernel : *kernels)
+          add_object(*kernel);
+    if (_integrated_bc_map.Has(test_var_name))
+      for (const auto & [_, bcs] : _integrated_bc_map.GetRef(test_var_name))
+        for (auto & bc : *bcs)
+          add_object(*bc);
+  }
 }
 
 void
@@ -630,6 +829,27 @@ EquationSystem::BuildEquationSystem()
 }
 
 void
+EquationSystem::AddLFIntegrator(mfem::ParLinearForm & form,
+                                MFEMKernel & kernel,
+                                mfem::LinearFormIntegrator * integ)
+{
+  kernel.isSubdomainRestricted() ? form.AddDomainIntegrator(integ, kernel.getSubdomainMarkers())
+                                 : form.AddDomainIntegrator(integ);
+}
+
+void
+EquationSystem::AddLFIntegrator(mfem::ParLinearForm & form,
+                                MFEMIntegratedBC & bc,
+                                mfem::LinearFormIntegrator * integ)
+{
+  bc.isDGBC()                 ? bc.isBoundaryRestricted()
+                                    ? form.AddBdrFaceIntegrator(integ, bc.getBoundaryMarkers())
+                                    : form.AddBdrFaceIntegrator(integ)
+                  : bc.isBoundaryRestricted() ? form.AddBoundaryIntegrator(integ, bc.getBoundaryMarkers())
+                              : form.AddBoundaryIntegrator(integ);
+}
+
+void
 EquationSystem::ApplyDomainLFIntegrators(
     const std::string & test_var_name,
     std::shared_ptr<mfem::ParLinearForm> form,
@@ -643,11 +863,7 @@ EquationSystem::ApplyDomainLFIntegrators(
       mfem::LinearFormIntegrator * integ = kernel->createLFIntegrator();
 
       if (integ)
-      {
-        kernel->isSubdomainRestricted()
-            ? form->AddDomainIntegrator(std::move(integ), kernel->getSubdomainMarkers())
-            : form->AddDomainIntegrator(std::move(integ));
-      }
+        AddLFIntegrator(*form, *kernel, integ);
     }
   }
 }
@@ -673,7 +889,8 @@ EquationSystem::ApplyDomainNLFIntegrators(
                        test_var_name,
                        "' from trial variable '",
                        trial_var_name,
-                       "'.");
+                       "'. Use createNLBFIntegrator() and createNLJacobianIntegrator() instead of "
+                       "createNLIntegrator() to add off-diagonal nonlinear terms.");
 
           _non_linear = true;
           if (scale_factor.has_value())
@@ -700,14 +917,7 @@ EquationSystem::ApplyBoundaryLFIntegrators(
       mfem::LinearFormIntegrator * integ = bc->createLFIntegrator();
 
       if (integ)
-      {
-        bc->isDGBC() ? bc->isBoundaryRestricted()
-                           ? form->AddBdrFaceIntegrator(std::move(integ), bc->getBoundaryMarkers())
-                           : form->AddBdrFaceIntegrator(std::move(integ))
-        : bc->isBoundaryRestricted()
-            ? form->AddBoundaryIntegrator(std::move(integ), bc->getBoundaryMarkers())
-            : form->AddBoundaryIntegrator(std::move(integ));
-      }
+        AddLFIntegrator(*form, *bc, integ);
     }
   }
 }
@@ -735,7 +945,8 @@ EquationSystem::ApplyBoundaryNLFIntegrators(
                 test_var_name,
                 "' from trial variable '",
                 trial_var_name,
-                "'.");
+                "'. Use createNLBFIntegrator() and createNLJacobianIntegrator() instead of "
+                "createNLIntegrator() to add off-diagonal nonlinear terms.");
 
           _non_linear = true;
           if (scale_factor.has_value())

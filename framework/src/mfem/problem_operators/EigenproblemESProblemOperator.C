@@ -38,6 +38,8 @@ EigenproblemESProblemOperator::Solve()
   auto * const es = GetEquationSystem();
   if (es->GetTestVarNames().size() > 1)
     mooseError("Eigenproblems are only supported in single-variable systems");
+  if (es->IsNonlinear())
+    mooseError("Eigenproblems cannot include nonlinear terms");
 
   auto eigensolver =
       std::dynamic_pointer_cast<Moose::MFEM::EigensolverBase>(_problem_data.jacobian_solver);

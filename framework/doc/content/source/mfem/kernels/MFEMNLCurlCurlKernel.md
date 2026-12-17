@@ -18,9 +18,26 @@ This term arises from the weak form of the curl curl operator
 !equation
 \vec\nabla \times \left(k(|\vec\nabla \times \vec u|) \vec\nabla \times \vec u\right)
 
+The coefficient $k$ may also depend on scalar variables $c_i$, such as temperature. If a $c_i$ is
+solved for in the same equation system as $\vec u$, listing it in
+[!param](/Kernels/MFEMNLCurlCurlKernel/coupled_variables) and $\partial k / \partial c_i$ in
+[!param](/Kernels/MFEMNLCurlCurlKernel/dk_dcoupled_coefficients) includes the off-diagonal
+contribution to the Jacobian
+
+!equation
+\left(\frac{\partial k}{\partial c_i} \delta c_i \vec\nabla \times \vec u,
+\vec\nabla \times \vec v\right)_\Omega
+
+This is only supported in three dimensions.
+
 ## Example Input File Syntax
 
 !listing mfem/submeshes/nl_hphi_magnetodynamic.i block=/Kernels
+
+The magnetic field and temperature of a conductor with temperature-dependent resistivity can be
+solved for in one equation system:
+
+!listing mfem/nonlinear/nl_electrothermal.i block=/Kernels
 
 !syntax parameters /Kernels/MFEMNLCurlCurlKernel
 

@@ -10,14 +10,14 @@
 #ifdef MOOSE_MFEM_ENABLED
 
 #pragma once
-#include "MFEMKernel.h"
+#include "MFEMNLCoupledCoefficientKernel.h"
 
 /**
  * \f[
  * (k(u) \vec \nabla u, \vec \nabla v)
  * \f]
  */
-class MFEMNLDiffusionKernel : public MFEMKernel
+class MFEMNLDiffusionKernel : public MFEMNLCoupledCoefficientKernel
 {
 public:
   static InputParameters validParams();
@@ -25,11 +25,17 @@ public:
   MFEMNLDiffusionKernel(const InputParameters & parameters);
 
   virtual mfem::NonlinearFormIntegrator * createNLIntegrator() override;
+  virtual mfem::BilinearFormIntegrator *
+  createNLJacobianIntegrator(const std::string & jacobian_var_name) override;
 
 protected:
   mfem::Coefficient & _k_coef;
   mfem::Coefficient & _dk_du_coef;
   mfem::ParGridFunction & _trial_var;
+  /// grad u
+  mfem::GradientGridFunctionCoefficient _grad_trial_coef;
+  /// Derivatives (dk/dc_i) grad u of the flux with respect to each coupled variable c_i
+  std::map<std::string, mfem::ScalarVectorProductCoefficient> _dk_dcoupled_grad_trial_coefs;
 };
 
 #endif

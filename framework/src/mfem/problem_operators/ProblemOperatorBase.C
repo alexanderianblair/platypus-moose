@@ -10,6 +10,7 @@
 #ifdef MOOSE_MFEM_ENABLED
 
 #include "ProblemOperatorBase.h"
+#include "EquationSystem.h"
 #include "MFEMProblem.h"
 
 namespace Moose::MFEM
@@ -105,6 +106,10 @@ ProblemOperatorBase::SolveWithOperator(mfem::Operator & system_operator,
   {
     if (!_problem_data.jacobian_solver)
       mooseError("A linear MFEM solve requires a linear solver, but none was provided.");
+    if (const auto * const es = dynamic_cast<const EquationSystem *>(&system_operator);
+        es && es->IsNonlinear())
+      mooseError("The MFEM equation system has nonlinear terms, which require a nonlinear solver, "
+                 "but none was provided.");
 
     auto & linear_solver = *_problem_data.jacobian_solver;
     linear_solver.SetOperator(linear_operator);

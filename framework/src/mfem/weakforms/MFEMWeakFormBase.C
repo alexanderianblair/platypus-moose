@@ -86,9 +86,6 @@ MFEMWeakFormBase::initEquationSystem()
       addConstraint(constraint_name, problem_data.constraints.GetShared(constraint_name));
     }
 
-  if (problem_data.nonlinear_solver)
-    _equation_system->SetGradientRequired(problem_data.nonlinear_solver->RequiresGradient());
-
   _equation_system->SetCoefficientManager(problem_data.coefficients);
 
   // Set up initial conditions
