@@ -1,0 +1,30 @@
+[Tests]
+  design = 'syntax/MFEM/FreeBoundaryGradShafranov.md MFEMNLDomainLFKernel.md'
+  issues = '#29632'
+  [free_boundary]
+    requirement = 'The system shall be able to calculate the free-boundary Grad-Shafranov equilibrium '
+                  'of an axisymmetric plasma using MFEM, given the poloidal field coil currents '
+                  'and the profiles of p-prime and FF-prime as functions of the poloidal flux, by'
+    [mesh]
+      type = CheckFiles
+      input = tokamak_mesh.i
+      cli_args = '--mesh-only'
+      check_files = 'tokamak_mesh_in.e'
+      detail = 'generating a mesh that conforms to the coils, and'
+      # Run on every device that the equilibrium test, which depends on this one, runs on
+      compute_devices = 'cpu cuda'
+      recover = false
+    []
+    [equilibrium]
+      type = CSVDiff
+      input = free_boundary.i
+      csvdiff = 'OutputData/FreeBoundary.csv'
+      prereq = free_boundary/mesh
+      # The mesh is not generated when testing recovery
+      recover = false
+      detail = 'solving for the poloidal flux with Newton iterations.'
+      capabilities = 'mfem'
+      compute_devices = 'cpu cuda'
+    []
+  []
+[]

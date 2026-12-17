@@ -40,6 +40,11 @@ that may serve as a useful starting point for users to adapt.
   field around a topologically closed toroidal conductor carrying a net current, using a magnetic
   vector potential discretized using $H(\mathrm{curl})$ conforming Nédélec elements.
 
+- [Free-Boundary Grad-Shafranov](syntax/MFEM/FreeBoundaryGradShafranov.md): Solves the nonlinear
+  Grad-Shafranov equation for the equilibrium of an axisymmetric tokamak plasma, given the currents in
+  its poloidal field coils and the profiles $p'(\psi)$ and $FF'(\psi)$, discretizing the poloidal flux
+  using $H^1$ conforming elements.
+
 ## Fluid Problems
 
 - [Darcy](syntax/MFEM/Darcy.md): Solves a 2D mixed Darcy problem. This is a saddle point

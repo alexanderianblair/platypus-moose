@@ -90,6 +90,29 @@
     max_parallel = 1 # schemadiff with multiple ranks
     recover = false
   []
+  [nl_domain_lf]
+    design = 'MFEMNLDomainLFKernel.md'
+    requirement = 'The system shall have the ability to solve an MFEM problem with a forcing term that depends nonlinearly on the solution,'
+    [solution]
+      type = CSVDiff
+      input = nldomainlf.i
+      csvdiff = 'nldomainlf_out.csv'
+      capabilities = 'mfem'
+      compute_devices = 'cpu'
+      recover = false
+      detail = 'reproducing a manufactured solution, and'
+    []
+    [jacobian]
+      type = PetscJacobianTester
+      input = nldomainlf.i
+      # Essential boundary conditions are left out, as the rows MFEM assembles for them are the
+      # identity in the Jacobian but zero in the residual.
+      cli_args = "Solvers/active=petsc BCs/active='' Outputs/csv=false"
+      capabilities = 'mfem'
+      compute_devices = 'cpu'
+      detail = 'using a Jacobian that agrees with one calculated by finite differences.'
+    []
+  []
   [MFEMNonLinearHeatTransfer]
     design = 'EquationSystem.md'
     requirement = 'The system shall have the ability to solve a transient non-linear problem with a non-linear boundary condition using MFEM, when '
