@@ -76,6 +76,155 @@
       detail = 'the same solve reports its failure to converge within the iteration limit when no line search is used.'
     []
   []
+  [MFEMMixedNonLinearDiffusion]
+    design = 'EquationSystem.md MFEMNLDiffusionKernel.md'
+    requirement = 'The system shall have the ability to solve an MFEM problem of several variables coupled through solution-dependent coefficients, with'
+    [newton]
+      type = CSVDiff
+      input = nlmixeddiffusion.i
+      csvdiff = 'NLMixedDiffusion_sample_0001.csv'
+      detail = 'quadratic convergence when the derivatives of the coefficients with respect to every variable are supplied,'
+      capabilities = 'mfem'
+      compute_devices = 'cpu cuda'
+      recover = false
+    []
+    [jacobian]
+      type = PetscJacobianTester
+      input = nlmixeddiffusion.i
+      # The residual of the nonlinear terms depends on the values of constrained degrees of freedom,
+      # which the Jacobian eliminates, so it can only match without essential boundary conditions.
+      cli_args = "Solvers/active=petsc_nl BCs/active='' Outputs/active=''"
+      turn_off_exodus_output = false
+      detail = 'a Jacobian that then matches a finite-difference approximation,'
+      capabilities = 'mfem'
+    []
+    [without_coupled_derivatives]
+      type = RunApp
+      input = nlmixeddiffusion.i
+      cli_args = "Kernels/nl_u/coupled_variables='' Kernels/nl_u/dk_dcoupled_coefficients='' "
+                 "Kernels/nl_v/coupled_variables='' Kernels/nl_v/dk_dcoupled_coefficients='' "
+                 "Outputs/active=''"
+      expect_out = 'Newton: No convergence!'
+      detail = 'failure to converge in the same number of iterations when those with respect to the other variable are omitted,'
+      capabilities = 'mfem'
+      recover = false
+    []
+    [picard]
+      type = CSVDiff
+      input = nlmixeddiffusion.i
+      cli_args = "Kernels/active='picard_u picard_v' Solvers/newton/max_its=100"
+      csvdiff = 'NLMixedDiffusion_sample_0001.csv'
+      detail = 'convergence to the same solution when the terms are supplied by mixed bilinear form kernels without any derivatives, and'
+      design = 'EquationSystem.md MFEMMixedGradGradKernel.md'
+      capabilities = 'mfem'
+      compute_devices = 'cpu cuda'
+      recover = false
+      prereq = 'MFEMMixedNonLinearDiffusion/newton'
+    []
+    [block_preconditioner]
+      type = CSVDiff
+      input = nlmixeddiffusion.i
+      cli_args = "Solvers/active='amg_u amg_v block_pc gmres newton'"
+      csvdiff = 'NLMixedDiffusion_sample_0001.csv'
+      detail = 'convergence to the same solution using a block lower triangular preconditioner with a separate solver for each variable.'
+      design = 'MFEMBlockPreconditioner.md'
+      capabilities = 'mfem'
+      compute_devices = 'cpu cuda'
+      recover = false
+      prereq = 'MFEMMixedNonLinearDiffusion/picard'
+    []
+  []
+  [MFEMBlockPreconditionerErrors]
+    design = 'MFEMBlockPreconditioner.md'
+    requirement = 'The system shall report an error if an MFEM block preconditioner'
+    [missing_solver]
+      type = RunException
+      input = nlmixeddiffusion.i
+      cli_args = "Solvers/active='amg_u block_pc gmres newton' Solvers/block_pc/block_solvers=amg_u"
+      expect_err = "Must provide one solver for each of the 'variables'"
+      detail = 'is not given a solver for each of its variables,'
+      capabilities = 'mfem'
+    []
+    [shared_solver]
+      type = RunException
+      input = nlmixeddiffusion.i
+      cli_args = "Solvers/active='amg_u block_pc gmres newton' "
+                 "Solvers/block_pc/block_solvers='amg_u amg_u'"
+      expect_err = 'Each variable must have its own solver'
+      detail = 'is given the same solver for more than one variable,'
+      capabilities = 'mfem'
+    []
+    [unknown_variable]
+      type = RunException
+      input = nlmixeddiffusion.i
+      cli_args = "Solvers/active='amg_u amg_v block_pc gmres newton' Solvers/block_pc/variables='u w'"
+      expect_err = "Variable 'w' is not solved for in the equation system"
+      detail = 'is given a variable that is not solved for,'
+      capabilities = 'mfem'
+    []
+    [repeated_variable]
+      type = RunException
+      input = nlmixeddiffusion.i
+      cli_args = "Solvers/active='amg_u amg_v block_pc gmres newton' Solvers/block_pc/variables='u u'"
+      expect_err = "Variable 'u' is listed more than once"
+      detail = 'is given a variable more than once,'
+      capabilities = 'mfem'
+    []
+    [missing_variable]
+      type = RunException
+      input = nlmixeddiffusion.i
+      cli_args = "Solvers/active='amg_u block_pc gmres newton' Solvers/block_pc/variables=u "
+                 "Solvers/block_pc/block_solvers=amg_u"
+      expect_err = 'Must list all variables solved for in the equation system: u v'
+      detail = 'is not given every variable solved for, or'
+      capabilities = 'mfem'
+    []
+    [incompatible_solver]
+      type = RunException
+      input = nlmixeddiffusion.i
+      cli_args = "Solvers/active='amg_u amg_v block_pc gmres newton' "
+                 "Solvers/gmres/type=MFEMHypreGMRES"
+      expect_err = 'MFEMHypreGMRES requires a hypre solver as its preconditioner'
+      detail = 'is used with a solver that can only act on a single matrix.'
+      capabilities = 'mfem'
+    []
+  []
+  [MFEMNonLinearTermsErrors]
+    design = 'EquationSystem.md'
+    requirement = 'The system shall report an error if nonlinear terms in an MFEM problem'
+    [linear_solver]
+      type = RunException
+      input = nlmixeddiffusion.i
+      cli_args = 'Solvers/active=lin'
+      expect_err = 'The MFEM equation system has nonlinear terms, which require a nonlinear solver'
+      detail = 'are solved for without a nonlinear solver,'
+      capabilities = 'mfem'
+    []
+    [assembly_level]
+      type = RunException
+      input = nlmixeddiffusion.i
+      cli_args = 'Executioner/assembly_level=partial'
+      expect_err = 'MFEM equation systems of more than one variable currently require legacy assembly'
+      detail = 'couple several variables without legacy assembly,'
+      capabilities = 'mfem'
+    []
+    [coefficient_count]
+      type = RunException
+      input = nlmixeddiffusion.i
+      cli_args = "Kernels/nl_u/dk_dcoupled_coefficients=''"
+      expect_err = "Must provide one coefficient for each of the 'coupled_variables'"
+      detail = 'are not given the derivative of their coefficient with respect to each coupled variable, or'
+      capabilities = 'mfem'
+    []
+    [own_variable]
+      type = RunException
+      input = nlmixeddiffusion.i
+      cli_args = 'Kernels/nl_u/coupled_variables=u'
+      expect_err = "must be given by 'dk_du_coefficient' instead"
+      detail = 'list the variable a nonlinear diffusion kernel acts on as a coupled variable.'
+      capabilities = 'mfem'
+    []
+  []
   [MFEMNonLinearDiffusionNonZeroRHS]
     design = 'EquationSystem.md'
     type = XMLDiff
@@ -129,6 +278,43 @@
     capabilities = 'mfem'
     compute_devices = 'cpu'
     restep = false
+  []
+  [MFEMNonLinearElectroThermal]
+    requirement = 'The system shall solve for the magnetic field and temperature of a conductor whose resistivity depends on current density and temperature, heated by Joule losses, in one MFEM equation system,'
+    [solve]
+      type = CSVDiff
+      input = nl_electrothermal.i
+      csvdiff = 'nl_electrothermal_out.csv'
+      detail = 'to reproduce a reference solution,'
+      design = 'MFEMNLJouleHeatingKernel.md MFEMNLCurlCurlKernel.md EquationSystem.md'
+      capabilities = 'mfem'
+      compute_devices = 'cpu cuda'
+      restep = false
+    []
+    [jacobian]
+      type = PetscJacobianTester
+      input = nl_electrothermal.i
+      cli_args = 'Solvers/active=petsc_nl'
+      run_sim = true
+      # The truncation error of the finite differences is proportional to their step, and is 8.4e-8 for
+      # the default of PETSc, sqrt(machine epsilon) = 1.5e-8
+      ratio_tol = 2e-7
+      detail = 'with a Jacobian, including the couplings between magnetic field and temperature, that matches a finite-difference approximation, and'
+      design = 'MFEMNLJouleHeatingKernel.md MFEMNLCurlCurlKernel.md EquationSystem.md'
+      capabilities = 'mfem'
+    []
+    [block_preconditioner]
+      type = CSVDiff
+      input = nl_electrothermal.i
+      cli_args = "Solvers/active='ams amg block_pc gmres newton'"
+      csvdiff = 'nl_electrothermal_out.csv'
+      detail = 'using a block diagonal preconditioner with a solver suited to each variable.'
+      design = 'MFEMBlockPreconditioner.md'
+      capabilities = 'mfem'
+      compute_devices = 'cpu cuda'
+      restep = false
+      prereq = 'MFEMNonLinearElectroThermal/solve'
+    []
   []
   [MFEMNonLinearHeatConductionQuadratureFunction]
     design = 'MFEMScalarQuadratureFunction.md'

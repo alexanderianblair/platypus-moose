@@ -1,0 +1,42 @@
+[Tests]
+  design = 'EquationSystem.md'
+  issues = '#31772'
+
+  [jacobian]
+    type = GoogleTest
+    unit_test = MFEMSolutionDependentFormsTest.Jacobian
+    requirement = 'The system shall form every block of the Jacobian of an MFEM equation system of several variables as the derivative of its residual, for sources and terms linear in a trial variable with solution-dependent coefficients in the domain and on the boundary.'
+  []
+
+  [kernel_jacobians]
+    type = GoogleTest
+    unit_test = MFEMSolutionDependentFormsTest.KernelJacobians
+    design = 'MFEMNLCurlCurlKernel.md MFEMNLJouleHeatingKernel.md MFEMNLDiffusionKernel.md'
+    requirement = 'The system shall form the Jacobians of the MFEM nonlinear curl curl, Joule heating and diffusion kernels, including their couplings to variables of different orders, as the derivatives of their residuals.'
+  []
+
+  [time_step_scaling]
+    type = GoogleTest
+    unit_test = MFEMSolutionDependentFormsTest.TimeStepScaling
+    requirement = 'The system shall multiply all terms of a time-dependent MFEM equation system other than time derivatives by the timestep, including those with solution-dependent coefficients.'
+  []
+
+  [block_operator]
+    type = GoogleTest
+    unit_test = MFEMSolutionDependentFormsTest.BlockOperator
+    requirement = 'The system shall supply the same linear operator and Jacobian of an MFEM equation system of several variables as a single matrix or as blocks, with a unit diagonal on constrained degrees of freedom.'
+  []
+
+  [mixed_bilinear_form_kernel]
+    type = GoogleTest
+    unit_test = MFEMSolutionDependentFormsTest.MixedBilinearFormKernel
+    design = 'EquationSystem.md MFEMMixedGradGradKernel.md'
+    requirement = 'The system shall re-evaluate the coefficients of MFEM mixed bilinear form kernels that depend on the solution at each state.'
+  []
+
+  [errors]
+    type = GoogleTest
+    unit_test = MFEMSolutionDependentFormsTest.Errors
+    requirement = 'The system shall report an error if an MFEM DG kernel, or a term acting on a time derivative, has solution-dependent coefficients.'
+  []
+[]
