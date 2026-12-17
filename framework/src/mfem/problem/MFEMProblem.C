@@ -237,8 +237,12 @@ MFEMProblem::resolveMFEMSolvers()
   // Equation systems are built before the solvers, so can only be told what the solvers require of
   // them now.
   for (const auto & [_, equation_system] : problem_data.eqn_systems)
+  {
     equation_system->SetGradientRequired(problem_data.nonlinear_solver &&
                                          problem_data.nonlinear_solver->RequiresGradient());
+    equation_system->SetBlockOperatorRequired(
+        problem_data.jacobian_solver && problem_data.jacobian_solver->RequiresBlockOperator());
+  }
 
   _mfem_solver_definitions.clear();
 }

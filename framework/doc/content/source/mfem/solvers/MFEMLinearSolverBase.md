@@ -16,6 +16,10 @@ during a solve.
 Problem-specific information - such as finite element spaces used in the set-up of some
 preconditioners - can be passed to the `mfem::Solver` at construction time.
 
+Solvers that act separately on the blocks of an equation system of several variables, such as
+[MFEMBlockPreconditioner.md], should override `RequiresBlockOperator` to return true, so that they
+are given an `mfem::BlockOperator` instead of a single matrix.
+
 Linear solvers of type `T` that can be used as a Low-Order-Refined (LOR) preconditioner or solver
 should inherit from the derived class `LORLinearSolverBase<T>`, as described in
 [MFEMLORLinearSolverBase.md].

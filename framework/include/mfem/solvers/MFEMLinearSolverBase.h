@@ -33,6 +33,10 @@ public:
 
   virtual void SetOperator(const mfem::Operator & op) override;
 
+  /// Whether this solver or its preconditioner acts on the blocks of a multivariate equation system
+  /// separately, and so requires its operator as an mfem::BlockOperator.
+  virtual bool RequiresBlockOperator() const;
+
   /// For eigensolvers, this method calls the underlying Solve method
   virtual void Solve() { mooseError("'solve' method not used in this solver type."); }
 

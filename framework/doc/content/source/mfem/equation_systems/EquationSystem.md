@@ -69,6 +69,9 @@ A term whose coefficients depend on the solution must not be supplied by `create
 Terms that act on time derivatives and those of DG kernels cannot currently have solution-dependent
 coefficients.
 
+The linear operator and Jacobian are merged into a single matrix unless the solver acts on each of
+their blocks separately, as [MFEMBlockPreconditioner.md] does.
+
 !if-end!
 
 !else

@@ -407,8 +407,27 @@ EquationSystem::FormSystemMatrix(mfem::OperatorHandle & op,
   trueX.SyncFromBlocks();
   trueRHS.SyncFromBlocks();
 
-  // Create monolithic matrix
-  op.Reset(mfem::HypreParMatrixFromBlocks(_h_blocks));
+  SetOperatorFromBlocks(op, _h_blocks);
+}
+
+void
+EquationSystem::SetOperatorFromBlocks(mfem::OperatorHandle & op,
+                                      mfem::Array2D<const mfem::HypreParMatrix *> & blocks) const
+{
+  if (!_block_operator_required)
+  {
+    // Create monolithic matrix
+    op.Reset(mfem::HypreParMatrixFromBlocks(blocks));
+    return;
+  }
+
+  // The blocks remain owned by this equation system
+  auto block_op = std::make_unique<mfem::BlockOperator>(_block_true_offsets);
+  for (const auto i : make_range(blocks.NumRows()))
+    for (const auto j : make_range(blocks.NumCols()))
+      if (blocks(i, j))
+        block_op->SetBlock(i, j, const_cast<mfem::HypreParMatrix *>(blocks(i, j)));
+  op.Reset(block_op.release());
 }
 
 void
@@ -600,8 +619,7 @@ EquationSystem::FormJacobianMatrix(const mfem::Vector & u)
           ->EliminateRowsCols(_ess_tdof_lists.at(i));
   }
 
-  // Create monolithic matrix
-  _jacobian.Reset(mfem::HypreParMatrixFromBlocks(_jacobian_blocks));
+  SetOperatorFromBlocks(_jacobian, _jacobian_blocks);
 }
 
 mfem::Operator &

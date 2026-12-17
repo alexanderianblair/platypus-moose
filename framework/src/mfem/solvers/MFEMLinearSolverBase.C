@@ -43,6 +43,15 @@ LinearSolverBase::LinearSolverBase(const InputParameters & parameters)
   _equation_system = getMFEMProblem().getEquationSystem(weak_form_name);
 }
 
+bool
+LinearSolverBase::RequiresBlockOperator() const
+{
+  const auto * const pre_name = queryParam<MFEMSolverName>("preconditioner");
+  return pre_name && getMFEMProblem()
+                         .getMFEMObject<LinearSolverBase>("Moose::MFEM::SolverBase", *pre_name)
+                         .RequiresBlockOperator();
+}
+
 void
 LinearSolverBase::SetPreconditioner(const mfem::Operator & op)
 {

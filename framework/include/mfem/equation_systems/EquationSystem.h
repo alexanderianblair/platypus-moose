@@ -90,6 +90,14 @@ public:
   /// Set whether an external object (such as a nonlinear solver) requires Jacobian information for this EquationSystem.
   void SetGradientRequired(bool requires_gradient) { _gradient_required = requires_gradient; }
 
+  /// Set whether the solver acts on the blocks of this EquationSystem separately. If so, its linear
+  /// operator and Jacobian are presented as an mfem::BlockOperator with one block for each pair of
+  /// test and trial variables, instead of being merged into a single matrix.
+  void SetBlockOperatorRequired(bool requires_blocks)
+  {
+    _block_operator_required = requires_blocks;
+  }
+
   /// Set the coefficient manager to notify when trial variables are updated, so that stored
   /// projections of solution-dependent coefficients are invalidated.
   void SetCoefficientManager(CoefficientManager & coefficients)
@@ -248,6 +256,9 @@ protected:
                           int j,
                           const mfem::HypreParMatrix & contribution,
                           mfem::real_t scale_factor);
+  /// Set op to the operator formed of blocks, in the format required by the solver
+  void SetOperatorFromBlocks(mfem::OperatorHandle & op,
+                             mfem::Array2D<const mfem::HypreParMatrix *> & blocks) const;
   /// Add the terms with solution-dependent coefficients to the residual of the i-th test variable,
   /// evaluated at the state held by the gridfunctions
   void AddSolutionDependentResidual(int i, mfem::Vector & residual) const;
@@ -411,6 +422,8 @@ protected:
   bool _non_linear = false;
   // Whether an external object (e.g. solver) requires Jacobian/gradient information.
   bool _gradient_required = false;
+  // Whether the solver requires the linear operator and Jacobian as an mfem::BlockOperator.
+  bool _block_operator_required = false;
   // Coefficient manager notified when trial variables are updated, so that stored projections
   // of solution-dependent coefficients are invalidated.
   CoefficientManager * _coefficient_manager = nullptr;
