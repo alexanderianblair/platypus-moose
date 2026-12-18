@@ -26,8 +26,15 @@ public:
   /// Construct the nonlinear convective heat flux boundary condition.
   MFEMNLConvectiveHeatFluxBC(const InputParameters & parameters);
 
-  /// Create MFEM non-linear integrator to apply to the LHS of the weak form. Ownership managed by the caller.
-  virtual mfem::NonlinearFormIntegrator * createNLIntegrator() override;
+  /// Create the integrator of the source (h(T) T_inf(T), T') on the RHS. Ownership managed by the
+  /// caller.
+  virtual mfem::LinearFormIntegrator * createNLLFIntegrator() override;
+  /// Create the integrator of the term (h(T) T, T') on the LHS. Ownership managed by the caller.
+  virtual mfem::BilinearFormIntegrator * createNLBFIntegrator() override;
+  /// Create the integrator of the derivatives of h and T_inf with respect to T, if either is given.
+  /// Ownership managed by the caller.
+  virtual mfem::BilinearFormIntegrator *
+  createNLJacobianIntegrator(const std::string & jacobian_var_name) override;
 
 protected:
   /// Heat transfer coefficient h(T).
@@ -40,6 +47,16 @@ protected:
   mfem::Coefficient & _d_T_inf_dT_coef;
   /// Trial variable temperature T.
   mfem::Coefficient & _T_coef;
+  /// h(T) T_inf(T)
+  mfem::ProductCoefficient _heat_transfer_T_inf_coef;
+  /// (dh/dT) T
+  mfem::ProductCoefficient _d_heat_transfer_dT_T_coef;
+  /// (dh/dT) T_inf
+  mfem::ProductCoefficient _d_heat_transfer_dT_T_inf_coef;
+  /// h dT_inf/dT
+  mfem::ProductCoefficient _heat_transfer_d_T_inf_dT_coef;
+  /// The derivative of the source -(h(T) T_inf(T))' = -(dh/dT) T_inf - h dT_inf/dT
+  mfem::SumCoefficient _d_source_dT_coef;
 };
 
 #endif

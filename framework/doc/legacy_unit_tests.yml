@@ -122,8 +122,6 @@ unit:
   - CheckCoefficientMap.HasVecCoefficient
   - CheckCoefficientMap.OverwriteBlocks
   - CheckCoefficientMap.OverwriteCoefficient
-  - CheckData.NLCurlCurlIntegratorJacobianMatchesAnalyticLinearization
-  - CheckData.NLDiffusionIntegratorJacobianMatchesAnalyticLinearization
   - CheckData.NLDiffusionTest
   - CheckData.NonlinearIntegratorTest
   - CheckData.ScaleIntegratorTestFaceAssembly
@@ -576,7 +574,6 @@ unit:
   - MFEMIntegratedBCTest.MFEMVectorBoundaryIntegratedBC
   - MFEMIntegratedBCTest.MFEMVectorBoundaryIntegratedConstantBC
   - MFEMIntegratedBCTest.MFEMVectorNormalIntegratedConstantBC
-  - MFEMIntegratedBCTest.NLBoundaryConvectiveHeatFluxIntegratorJacobianMatchesFiniteDifference
   - MFEMIntegratedBCTest.RejectsOffDiagonalNonlinearIntegratedBCWhenBuildingEquationSystem
   - MFEMKernelTest.AcceptsLinearOffDiagonalKernelWhenBuildingEquationSystem
   - MFEMKernelTest.MFEMCurlCurlKernel

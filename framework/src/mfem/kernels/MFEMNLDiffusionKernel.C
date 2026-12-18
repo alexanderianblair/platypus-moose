@@ -12,7 +12,6 @@
 #include "MFEMNLDiffusionKernel.h"
 #include "MFEMProblem.h"
 #include "JacobianIntegrator.h"
-#include "NLDiffusionIntegrator.h"
 #include "ScaleIntegrator.h"
 
 registerMooseObject("MooseApp", MFEMNLDiffusionKernel);
@@ -48,9 +47,7 @@ MFEMNLDiffusionKernel::validParams()
 MFEMNLDiffusionKernel::MFEMNLDiffusionKernel(const InputParameters & parameters)
   : MFEMNLCoupledCoefficientKernel(parameters),
     _k_coef(getScalarCoefficient("k_coefficient")),
-    _dk_du_coef(getScalarCoefficient("dk_du_coefficient")),
-    _trial_var(*getMFEMProblem().getGridFunction(getTrialVariableName())),
-    _grad_trial_coef(&_trial_var)
+    _grad_trial_coef(getMFEMProblem().getGridFunction(getTrialVariableName()).get())
 {
   if (_dk_dcoupled_coefs.count(getTrialVariableName()))
     paramError(
@@ -60,12 +57,16 @@ MFEMNLDiffusionKernel::MFEMNLDiffusionKernel(const InputParameters & parameters)
   for (const auto & [coupled_var_name, dk_dcoupled_coef] : _dk_dcoupled_coefs)
     _dk_dcoupled_grad_trial_coefs.try_emplace(
         coupled_var_name, *dk_dcoupled_coef, _grad_trial_coef);
+  // A derivative left at its default of zero adds nothing to the Jacobian
+  if (isParamSetByUser("dk_du_coefficient"))
+    _dk_dcoupled_grad_trial_coefs.try_emplace(
+        getTrialVariableName(), getScalarCoefficient("dk_du_coefficient"), _grad_trial_coef);
 }
 
-mfem::NonlinearFormIntegrator *
-MFEMNLDiffusionKernel::createNLIntegrator()
+mfem::BilinearFormIntegrator *
+MFEMNLDiffusionKernel::createNLBFIntegrator()
 {
-  return new Moose::MFEM::NLDiffusionIntegrator(_k_coef, _dk_du_coef, &_trial_var);
+  return new mfem::DiffusionIntegrator(_k_coef);
 }
 
 mfem::BilinearFormIntegrator *
@@ -74,8 +75,8 @@ MFEMNLDiffusionKernel::createNLJacobianIntegrator(const std::string & jacobian_v
   const auto it = _dk_dcoupled_grad_trial_coefs.find(jacobian_var_name);
   if (it == _dk_dcoupled_grad_trial_coefs.end())
     return nullptr;
-  // ((dk/dc) grad u dc, grad v). mfem::MixedScalarWeakDivergenceIntegrator includes a negative
-  // sign.
+  // ((dk/dc) grad u dc, grad v), where c is u or a coupled variable.
+  // mfem::MixedScalarWeakDivergenceIntegrator includes a negative sign.
   return new Moose::MFEM::ScaleIntegrator(
       new Moose::MFEM::JacobianIntegrator<mfem::MixedScalarWeakDivergenceIntegrator>(diffusionRule,
                                                                                      it->second),

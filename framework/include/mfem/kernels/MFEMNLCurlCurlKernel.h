@@ -24,15 +24,20 @@ public:
 
   MFEMNLCurlCurlKernel(const InputParameters & parameters);
 
-  virtual mfem::NonlinearFormIntegrator * createNLIntegrator() override;
+  virtual mfem::BilinearFormIntegrator * createNLBFIntegrator() override;
   virtual mfem::BilinearFormIntegrator *
   createNLJacobianIntegrator(const std::string & jacobian_var_name) override;
 
 protected:
   mfem::Coefficient & _k_coef;
-  mfem::Coefficient & _curlu_dk_dcurlu_coef;
   mfem::VectorCoefficient & _curlu_vec_coef;
-  mfem::real_t _curlu_zero_tol;
+  /// Unit vector in the direction of curl u
+  mfem::NormalizedVectorCoefficient _curlu_hat_coef;
+  /// Outer product of the unit vector in the direction of curl u with itself
+  mfem::OuterProductCoefficient _curlu_hat_outer_coef;
+  /// |curl u| dk/d|curl u| times the outer product of the unit vector in the direction of curl u
+  /// with itself: the derivative of k curl u with respect to curl u, less k
+  mfem::ScalarMatrixProductCoefficient _dk_dcurlu_curlu_coef;
   /// Derivatives (dk/dc_i) curl u of the flux with respect to each coupled variable c_i
   std::map<std::string, mfem::ScalarVectorProductCoefficient> _dk_dcoupled_curlu_coefs;
 };

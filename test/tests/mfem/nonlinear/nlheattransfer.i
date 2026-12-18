@@ -58,6 +58,7 @@
 []
 
 [Solvers]
+  active = 'nl linear'
   [nl]
     type = MFEMNewtonNonlinearSolver
     max_its = 150
@@ -68,6 +69,11 @@
   [linear]
     type = MFEMMUMPS
     print_level = 0
+  []
+  # Alternative to 'nl' and 'linear', used to check the Jacobian
+  [petsc_nl]
+    type = MFEMPetscNonlinearSolver
+    max_its = 1
   []
 []
 

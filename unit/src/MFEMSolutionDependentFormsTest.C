@@ -105,11 +105,45 @@ public:
   using TestSolutionDependentKernel::TestSolutionDependentKernel;
   bool isDGKernel() const override { return true; }
 };
+
+/**
+ * Test-only kernel (Base = MFEMKernel) or integrated BC (Base = MFEMIntegratedBC) adding a term
+ * (2 u, w) to the weak form of its variable u through a nonlinear form integrator.
+ */
+template <class Base>
+class TestNonlinearFormTerm : public Base
+{
+public:
+  static InputParameters validParams()
+  {
+    auto params = Base::validParams();
+    params.addClassDescription("Test-only object adding a term through a nonlinear integrator.");
+    return params;
+  }
+
+  using Base::Base;
+
+  mfem::NonlinearFormIntegrator * createNLIntegrator() override
+  {
+    if constexpr (std::is_same_v<Base, MFEMKernel>)
+      return new mfem::MassIntegrator(_coef);
+    else
+      return new mfem::BoundaryMassIntegrator(_coef);
+  }
+
+private:
+  mfem::ConstantCoefficient _coef{2.0};
+};
+
+using TestNonlinearFormKernel = TestNonlinearFormTerm<MFEMKernel>;
+using TestNonlinearFormBC = TestNonlinearFormTerm<MFEMIntegratedBC>;
 }
 
 registerMooseObject("MooseUnitApp", TestSolutionDependentKernel);
 registerMooseObject("MooseUnitApp", TestSolutionDependentBC);
 registerMooseObject("MooseUnitApp", TestSolutionDependentDGKernel);
+registerMooseObject("MooseUnitApp", TestNonlinearFormKernel);
+registerMooseObject("MooseUnitApp", TestNonlinearFormBC);
 
 /**
  * Tests of the terms equation systems re-assemble at each state, on a tetrahedral mesh with a
@@ -191,12 +225,19 @@ protected:
     return params;
   }
 
-  /// Add terms coupling u and v in both the domain and on the boundary, with u fixed on boundary 1
+  /// Add terms coupling u and v in both the domain and on the boundary, and terms added through
+  /// nonlinear form integrators, with u fixed on boundary 1
   void addCoupledSystem(Moose::MFEM::EquationSystem & system)
   {
     for (const std::string test_var_name : {"u", "v"})
     {
       system.AddKernel(diffusion(test_var_name));
+      auto params = _factory.getValidParams("TestNonlinearFormKernel");
+      params.set<VariableName>("variable") = test_var_name;
+      system.AddKernel(addSharedObject<MFEMKernel>("TestNonlinearFormKernel", params));
+      params = _factory.getValidParams("TestNonlinearFormBC");
+      params.set<VariableName>("variable") = test_var_name;
+      system.AddIntegratedBC(addSharedObject<MFEMIntegratedBC>("TestNonlinearFormBC", params));
       // With trial variable v, the term linear in it is off the diagonal in the equation for u, and
       // on it in the equation for v
       system.AddKernel(
@@ -310,6 +351,33 @@ TEST_F(MFEMSolutionDependentFormsTest, KernelJacobians)
   system.AddKernel(addSharedObject<MFEMKernel>("MFEMNLCurlCurlKernel", curl_curl_params));
   system.AddKernel(addSharedObject<MFEMKernel>("MFEMNLJouleHeatingKernel", joule_heating_params));
   system.AddKernel(addSharedObject<MFEMKernel>("MFEMNLDiffusionKernel", diffusion_params));
+  form(system);
+  checkJacobian(system);
+}
+
+/**
+ * The same must hold for the convective heat flux boundary condition, with a heat transfer
+ * coefficient and far-field temperature that both depend on the temperature.
+ */
+TEST_F(MFEMSolutionDependentFormsTest, ConvectiveHeatFluxBCJacobian)
+{
+  // h = 1 + u^2, with dh/du = 2u given by "dk_du", and T_inf = u^2 / 2, with dT_inf/du = u
+  auto & coefficients = _mfem_problem->getCoefficients();
+  auto & u = coefficients.getScalarCoefficient("u");
+  coefficients.declareScalar<mfem::TransformedCoefficient>(
+      "h", &u, [](mfem::real_t u) { return 1.0 + u * u; });
+  coefficients.declareScalar<mfem::TransformedCoefficient>(
+      "T_inf", &u, [](mfem::real_t u) { return 0.5 * u * u; });
+  auto params = _factory.getValidParams("MFEMNLConvectiveHeatFluxBC");
+  params.set<VariableName>("variable") = "u";
+  params.set<MFEMScalarCoefficientName>("heat_transfer_coefficient") = "h";
+  params.set<MFEMScalarCoefficientName>("d_heat_transfer_dT_coefficient") = "dk_du";
+  params.set<MFEMScalarCoefficientName>("T_infinity") = "T_inf";
+  params.set<MFEMScalarCoefficientName>("d_T_infinity_dT_coefficient") = "u";
+
+  Moose::MFEM::EquationSystem system;
+  system.AddKernel(diffusion("u"));
+  system.AddIntegratedBC(addSharedObject<MFEMIntegratedBC>("MFEMNLConvectiveHeatFluxBC", params));
   form(system);
   checkJacobian(system);
 }

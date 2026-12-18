@@ -5,7 +5,7 @@
   [jacobian]
     type = GoogleTest
     unit_test = MFEMSolutionDependentFormsTest.Jacobian
-    requirement = 'The system shall form every block of the Jacobian of an MFEM equation system of several variables as the derivative of its residual, for sources and terms linear in a trial variable with solution-dependent coefficients in the domain and on the boundary.'
+    requirement = 'The system shall form every block of the Jacobian of an MFEM equation system of several variables as the derivative of its residual, for sources and terms linear in a trial variable with solution-dependent coefficients in the domain and on the boundary, and for terms added by nonlinear integrators.'
   []
 
   [kernel_jacobians]
@@ -15,10 +15,17 @@
     requirement = 'The system shall form the Jacobians of the MFEM nonlinear curl curl, Joule heating and diffusion kernels, including their couplings to variables of different orders, as the derivatives of their residuals.'
   []
 
+  [convective_heat_flux_bc_jacobian]
+    type = GoogleTest
+    unit_test = MFEMSolutionDependentFormsTest.ConvectiveHeatFluxBCJacobian
+    design = 'MFEMNLConvectiveHeatFluxBC.md'
+    requirement = 'The system shall form the Jacobian of the MFEM nonlinear convective heat flux boundary condition, with a heat transfer coefficient and far-field temperature that depend on the temperature, as the derivative of its residual.'
+  []
+
   [time_step_scaling]
     type = GoogleTest
     unit_test = MFEMSolutionDependentFormsTest.TimeStepScaling
-    requirement = 'The system shall multiply all terms of a time-dependent MFEM equation system other than time derivatives by the timestep, including those with solution-dependent coefficients.'
+    requirement = 'The system shall multiply all terms of a time-dependent MFEM equation system other than time derivatives by the timestep, including those with solution-dependent coefficients and those added by nonlinear integrators.'
   []
 
   [block_operator]

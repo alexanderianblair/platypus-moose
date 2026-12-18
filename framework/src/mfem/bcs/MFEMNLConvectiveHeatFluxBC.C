@@ -10,10 +10,20 @@
 #ifdef MOOSE_MFEM_ENABLED
 
 #include "MFEMNLConvectiveHeatFluxBC.h"
-#include "NLBoundaryConvectiveHeatFluxIntegrator.h"
 #include "MFEMProblem.h"
+#include "JacobianIntegrator.h"
 
 registerMooseObject("MooseApp", MFEMNLConvectiveHeatFluxBC);
+
+namespace
+{
+/// Default rule of mfem::BoundaryLFIntegrator, of order p + 1 on a boundary element of order p
+const mfem::IntegrationRule &
+boundaryLFRule(const mfem::FiniteElement & fe)
+{
+  return mfem::IntRules.Get(fe.GetGeomType(), fe.GetOrder() + 1);
+}
+}
 
 InputParameters
 MFEMNLConvectiveHeatFluxBC::validParams()
@@ -47,16 +57,42 @@ MFEMNLConvectiveHeatFluxBC::MFEMNLConvectiveHeatFluxBC(const InputParameters & p
     _d_heat_transfer_dT_coef(getScalarCoefficient("d_heat_transfer_dT_coefficient")),
     _T_inf_coef(getScalarCoefficient("T_infinity")),
     _d_T_inf_dT_coef(getScalarCoefficient("d_T_infinity_dT_coefficient")),
-    _T_coef(getScalarCoefficientByName((getTrialVariableName())))
+    _T_coef(getScalarCoefficientByName((getTrialVariableName()))),
+    _heat_transfer_T_inf_coef(_heat_transfer_coef, _T_inf_coef),
+    _d_heat_transfer_dT_T_coef(_d_heat_transfer_dT_coef, _T_coef),
+    _d_heat_transfer_dT_T_inf_coef(_d_heat_transfer_dT_coef, _T_inf_coef),
+    _heat_transfer_d_T_inf_dT_coef(_heat_transfer_coef, _d_T_inf_dT_coef),
+    _d_source_dT_coef(_d_heat_transfer_dT_T_inf_coef, _heat_transfer_d_T_inf_dT_coef, -1.0, -1.0)
 {
 }
 
-// Create a new MFEM integrator to apply to LHS of the weak form. Ownership managed by the caller.
-mfem::NonlinearFormIntegrator *
-MFEMNLConvectiveHeatFluxBC::createNLIntegrator()
+mfem::LinearFormIntegrator *
+MFEMNLConvectiveHeatFluxBC::createNLLFIntegrator()
 {
-  return new Moose::MFEM::NLBoundaryConvectiveHeatFluxIntegrator(
-      _heat_transfer_coef, _d_heat_transfer_dT_coef, _d_T_inf_dT_coef, _T_inf_coef, _T_coef);
+  return new mfem::BoundaryLFIntegrator(_heat_transfer_T_inf_coef);
+}
+
+mfem::BilinearFormIntegrator *
+MFEMNLConvectiveHeatFluxBC::createNLBFIntegrator()
+{
+  return new mfem::BoundaryMassIntegrator(_heat_transfer_coef);
+}
+
+mfem::BilinearFormIntegrator *
+MFEMNLConvectiveHeatFluxBC::createNLJacobianIntegrator(const std::string & jacobian_var_name)
+{
+  // Derivatives left at their defaults of zero add nothing to the Jacobian
+  if (jacobian_var_name != getTrialVariableName() ||
+      !(isParamSetByUser("d_heat_transfer_dT_coefficient") ||
+        isParamSetByUser("d_T_infinity_dT_coefficient")))
+    return nullptr;
+
+  // Each derivative is evaluated with the rule of the term it is the derivative of
+  auto * const sum = new mfem::SumIntegrator;
+  sum->AddIntegrator(new mfem::BoundaryMassIntegrator(_d_heat_transfer_dT_T_coef));
+  sum->AddIntegrator(new Moose::MFEM::JacobianIntegrator<mfem::BoundaryMassIntegrator>(
+      boundaryLFRule, _d_source_dT_coef));
+  return sum;
 }
 
 #endif

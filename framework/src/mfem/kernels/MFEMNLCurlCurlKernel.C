@@ -13,7 +13,6 @@
 #include "MFEMProblem.h"
 #include "JacobianIntegrator.h"
 #include "MixedScalarVectorCurlIntegrator.h"
-#include "NLCurlCurlIntegrator.h"
 
 registerMooseObject("MooseApp", MFEMNLCurlCurlKernel);
 
@@ -59,24 +58,32 @@ MFEMNLCurlCurlKernel::validParams()
 MFEMNLCurlCurlKernel::MFEMNLCurlCurlKernel(const InputParameters & parameters)
   : MFEMNLCoupledCoefficientKernel(parameters),
     _k_coef(getScalarCoefficient("k_coefficient")),
-    _curlu_dk_dcurlu_coef(getScalarCoefficient("curlu_dk_dcurlu_coefficient")),
     _curlu_vec_coef(getVectorCoefficientByName(getTrialVariableName() + "_curl")),
-    _curlu_zero_tol(getParam<mfem::real_t>("curlu_zero_tol"))
+    _curlu_hat_coef(_curlu_vec_coef, getParam<mfem::real_t>("curlu_zero_tol")),
+    _curlu_hat_outer_coef(_curlu_hat_coef, _curlu_hat_coef),
+    _dk_dcurlu_curlu_coef(getScalarCoefficient("curlu_dk_dcurlu_coefficient"),
+                          _curlu_hat_outer_coef)
 {
   for (const auto & [coupled_var_name, dk_dcoupled_coef] : _dk_dcoupled_coefs)
     _dk_dcoupled_curlu_coefs.try_emplace(coupled_var_name, *dk_dcoupled_coef, _curlu_vec_coef);
 }
 
-mfem::NonlinearFormIntegrator *
-MFEMNLCurlCurlKernel::createNLIntegrator()
+mfem::BilinearFormIntegrator *
+MFEMNLCurlCurlKernel::createNLBFIntegrator()
 {
-  return new Moose::MFEM::NLCurlCurlIntegrator(
-      _k_coef, _curlu_dk_dcurlu_coef, _curlu_vec_coef, _curlu_zero_tol);
+  return new mfem::CurlCurlIntegrator(_k_coef);
 }
 
 mfem::BilinearFormIntegrator *
 MFEMNLCurlCurlKernel::createNLJacobianIntegrator(const std::string & jacobian_var_name)
 {
+  // (|curl u| dk/d|curl u| (hat(curl u) . curl du) hat(curl u), curl v). A derivative left at its
+  // default of zero adds nothing to the Jacobian.
+  if (jacobian_var_name == getTrialVariableName())
+    return isParamSetByUser("curlu_dk_dcurlu_coefficient")
+               ? new mfem::CurlCurlIntegrator(_dk_dcurlu_curlu_coef)
+               : nullptr;
+
   const auto it = _dk_dcoupled_curlu_coefs.find(jacobian_var_name);
   if (it == _dk_dcoupled_curlu_coefs.end())
     return nullptr;

@@ -254,7 +254,7 @@
                  'Outputs/CSV/file_base=NLHeatTransferLinearized '
     []
     [non-linear]
-      detail = 'when the non-linear BC is given state-dependent coefficients.'
+      detail = 'when the non-linear BC is given state-dependent coefficients, '
       type = CSVDiff
       input = nlheattransfer.i
       csvdiff = 'NLHeatTransfer_line_sample_0003.csv'
@@ -262,6 +262,15 @@
       compute_devices = 'cpu'
       restep = false
       prereq = 'MFEMNonLinearHeatTransfer/linearized'
+    []
+    [jacobian]
+      detail = 'with a Jacobian that then matches a finite-difference approximation.'
+      type = PetscJacobianTester
+      input = nlheattransfer.i
+      cli_args = "Solvers/active=petsc_nl Outputs/active=''"
+      turn_off_exodus_output = false
+      design = 'MFEMNLConvectiveHeatFluxBC.md EquationSystem.md'
+      capabilities = 'mfem'
     []
   []
   [MFEMNonLinearHeatConduction]
