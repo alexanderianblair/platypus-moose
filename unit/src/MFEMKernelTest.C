@@ -522,7 +522,7 @@ TEST_F(MFEMKernelTest, RejectsGetGradientForModernAssemblyWhenGradientIsRequired
 
   // The GetGradient() guard fires before the vector argument is accessed, so a
   // default-constructed (empty) vector is sufficient to reach it. Skipping
-  // FormSystem avoids putting _h_blocks and _linear_operator into the
+  // FormSystem avoids putting _linear_operator_blocks and _linear_operator into the
   // mixed-level state that caused teardown failures in earlier iterations of
   // this test, allowing eqn_system to be stack-allocated and destroyed normally.
   const mfem::Vector dummy;

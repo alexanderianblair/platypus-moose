@@ -54,7 +54,7 @@ public:
 
   /// Add kernels.
   virtual void AddKernel(std::shared_ptr<MFEMKernel> kernel);
-  virtual void AddIntegratedBC(std::shared_ptr<MFEMIntegratedBC> kernel);
+  virtual void AddIntegratedBC(std::shared_ptr<MFEMIntegratedBC> bc);
   /// Add BC associated with essentially constrained DoFs on boundaries.
   virtual void AddEssentialBC(std::shared_ptr<MFEMEssentialBC> bc);
   /// Add constraint associated with essentially constrained DoFs on domains.
@@ -78,7 +78,7 @@ public:
   void FormSystem(mfem::BlockVector & trueX, mfem::BlockVector & trueRHS);
   /// Compute residual y = Mu
   void Mult(const mfem::Vector & u, mfem::Vector & residual) const override;
-  /// Compute the contribution to the residual from nonlinear forms only.
+  /// Compute the contribution to the residual from nonlinear terms only.
   virtual void ComputeNonlinearResidual(const mfem::Vector & u, mfem::Vector & residual) const;
   /// Get Jacobian at the provided vector of true DoFs of trial variables
   mfem::Operator & GetGradient(const mfem::Vector & u) const override;
@@ -94,9 +94,9 @@ public:
   /// Set whether the solver acts on the blocks of this EquationSystem separately. If so, its linear
   /// operator and Jacobian are presented as an mfem::BlockOperator with one block for each pair of
   /// test and trial variables, instead of being merged into a single matrix.
-  void SetBlockOperatorRequired(bool requires_blocks)
+  void SetBlockOperatorRequired(bool requires_block_operator)
   {
-    _block_operator_required = requires_blocks;
+    _block_operator_required = requires_block_operator;
   }
 
   /// Set the coefficient manager to notify when trial variables are updated, so that stored
@@ -174,8 +174,8 @@ public:
   virtual bool IsTimeDependent() const { return false; }
   /// @returns Whether this is a multivariate (maybe mixed) equation system
   bool IsMultivariate() const { return _test_var_names.size() > 1; }
-  /// @returns Whether nonlinear integrators are present in the equation system
-  bool IsNonlinear() const { return _non_linear; }
+  /// @returns Whether nonlinear terms are present in the equation system
+  bool IsNonlinear() const { return _nonlinear; }
 
   /// Build all forms comprising this EquationSystem
   virtual void BuildEquationSystem();
@@ -209,10 +209,10 @@ protected:
   void CheckConstrainedVariablesAreTrialVariables(
       const Moose::MFEM::NamedFieldsMap<std::vector<std::shared_ptr<T>>> & map) const;
 
-  /// Deletes the HypreParMatrix associated with any pointer stored in _h_blocks,
-  /// and then proceeds to delete all dynamically allocated memory for _h_blocks
-  /// itself, resetting all dimensions to zero.
-  void DeleteHBlocks();
+  /// Deletes the HypreParMatrix associated with any pointer stored in
+  /// _linear_operator_blocks, and then proceeds to delete all dynamically allocated memory for
+  /// _linear_operator_blocks itself, resetting all dimensions to zero.
+  void DeleteLinearOperatorBlocks();
 
   /// Deletes the HypreParMatrix associated with any pointer stored in _jacobian_blocks,
   /// and then proceeds to delete all dynamically allocated memory for _jacobian_blocks
@@ -335,23 +335,23 @@ protected:
   struct SolutionDependentForms
   {
     /// Sources on the RHS. Null if there are none.
-    std::unique_ptr<mfem::ParLinearForm> source;
+    std::unique_ptr<mfem::ParLinearForm> rhs;
     /// Terms on the LHS linear in each coupled variable, labelled by its name
-    std::map<std::string, BilinearFormVariant> action;
+    std::map<std::string, BilinearFormVariant> lhs;
     /// Derivatives with respect to each trial variable, labelled by its name
     std::map<std::string, BilinearFormVariant> jacobian;
   };
   /// Solution-dependent terms in the weak form of each test variable, ordered as _test_var_names
   std::vector<SolutionDependentForms> _solution_dependent_forms;
   /// Factor multiplying all solution-dependent terms
-  mfem::real_t _solution_dependent_scale = 1.0;
+  mfem::real_t _solution_dependent_scale_factor = 1.0;
 
   /// Gridfunctions holding essential constraints from Dirichlet BCs
   std::vector<std::unique_ptr<mfem::ParGridFunction>> _var_ess_constraints;
   std::vector<mfem::Array<int>> _ess_tdof_lists;
   std::vector<mfem::Array<int>> _ess_bdr_markers;
 
-  mfem::Array2D<const mfem::HypreParMatrix *> _h_blocks, _jacobian_blocks;
+  mfem::Array2D<const mfem::HypreParMatrix *> _linear_operator_blocks, _jacobian_blocks;
   /// Arrays to store kernels and integrated BCs to act on each component of weak form.
   /// Named according to test and trial variables.
   TermsMap _terms_map;
@@ -374,8 +374,8 @@ protected:
   mfem::Array<int> _block_true_offsets;
   // Non-owning pointer to the vector passed into the most recent GetGradient() call.
   mutable const mfem::Vector * _linearization_point = nullptr;
-  // Boolean indicating if EquationSystem contains nonlinear integrators
-  bool _non_linear = false;
+  // Boolean indicating if EquationSystem contains nonlinear terms
+  bool _nonlinear = false;
   // Whether an external object (e.g. solver) requires Jacobian/gradient information.
   bool _gradient_required = false;
   // Whether the solver requires the linear operator and Jacobian as an mfem::BlockOperator.

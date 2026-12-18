@@ -371,9 +371,9 @@ ComplexEquationSystem::FormSystemMatrix(mfem::OperatorHandle & op,
                                         mfem::BlockVector & trueRHS)
 {
   // Allocate block operator
-  DeleteHBlocks();
-  _h_blocks.SetSize(_test_var_names.size(), _trial_var_names.size());
-  _h_blocks = nullptr;
+  DeleteLinearOperatorBlocks();
+  _linear_operator_blocks.SetSize(_test_var_names.size(), _trial_var_names.size());
+  _linear_operator_blocks = nullptr;
   std::unique_ptr<mfem::BlockOperator> cmplx_op;
   if (_assemble_complex_blocks)
   {
@@ -431,7 +431,7 @@ ComplexEquationSystem::FormSystemMatrix(mfem::OperatorHandle & op,
         cmplx_op->SetBlock(i, j, aux_a->As<mfem::ComplexHypreParMatrix>());
       }
       else
-        _h_blocks(i, j) = aux_a->As<mfem::ComplexHypreParMatrix>()->GetSystemMatrix();
+        _linear_operator_blocks(i, j) = aux_a->As<mfem::ComplexHypreParMatrix>()->GetSystemMatrix();
     }
   }
 
@@ -443,7 +443,7 @@ ComplexEquationSystem::FormSystemMatrix(mfem::OperatorHandle & op,
     op.Reset(cmplx_op.release());
   else
     // Create monolithic matrix
-    op.Reset(mfem::HypreParMatrixFromBlocks(_h_blocks));
+    op.Reset(mfem::HypreParMatrixFromBlocks(_linear_operator_blocks));
 }
 
 // Equation system Mult
