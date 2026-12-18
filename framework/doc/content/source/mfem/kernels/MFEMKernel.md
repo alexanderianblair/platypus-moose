@@ -23,7 +23,8 @@ variable names is the same as the set of trial variable names for a square syste
 `MFEMKernel` is a base class. Derived classes should override the `createBFIntegrator`
 and/or the `createLFIntegrator` methods to return a `BilinearFormIntegrator` and/or a
 `LinearFormIntegrator` (respectively) to add to the `EquationSystem`. Derived classes could also
-override `createNLIntegrator` to solve non-linear problems using [EquationSystem.md].
+override `createNLIntegrator` to solve non-linear problems using [EquationSystem.md]. These methods
+are declared by `MFEMWeakFormTerm`, the interface kernels share with [MFEMIntegratedBC.md].
 
 Terms with coefficients that depend on the solution, including those that couple several variables,
 should be supplied by `createNLLFIntegrator` or `createNLBFIntegrator`, with the derivatives of their

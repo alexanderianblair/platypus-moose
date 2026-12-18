@@ -118,6 +118,14 @@ public:
     Init(gridfunctions, cmplx_gridfunctions, assembly_level);
     BuildEquationSystem();
   }
+
+  /// Whether the mixed bilinear form of the given test and trial variables has boundary integrators
+  bool hasMixedBoundaryIntegrators(const std::string & test_var_name,
+                                   const std::string & trial_var_name)
+  {
+    return _mblfs.Has(test_var_name) && _mblfs.Get(test_var_name)->Has(trial_var_name) &&
+           _mblfs.Get(test_var_name)->Get(trial_var_name)->GetBBFI()->Size();
+  }
 };
 }
 
@@ -349,8 +357,7 @@ TEST_F(MFEMIntegratedBCTest, RejectsOffDiagonalNonlinearIntegratedBCWhenBuilding
   catch (const std::runtime_error & error)
   {
     const std::string message(error.what());
-    EXPECT_TRUE(message.find("Off-diagonal MFEM nonlinear boundary integrators") !=
-                std::string::npos);
+    EXPECT_TRUE(message.find("off-diagonal MFEM nonlinear integrators") != std::string::npos);
     EXPECT_TRUE(message.find("requires a gradient") != std::string::npos);
   }
 }
@@ -385,6 +392,7 @@ TEST_F(MFEMIntegratedBCTest, AcceptsLinearOffDiagonalIntegratedBCWhenBuildingEqu
   EXPECT_NO_THROW(eqn_system.initAndBuild(_mfem_problem->getProblemData().gridfunctions,
                                           _mfem_problem->getProblemData().cmplx_gridfunctions,
                                           mfem::AssemblyLevel::LEGACY));
+  EXPECT_TRUE(eqn_system.hasMixedBoundaryIntegrators("test_variable_name", "trial_variable_name"));
 }
 
 #endif

@@ -30,23 +30,9 @@ TimeDependentEquationSystem::AddKernel(std::shared_ptr<MFEMKernel> kernel)
 
   const auto & trial_var_name =
       _time_derivative_map.getTimeIntegralName(kernel->getTrialVariableName());
-  const auto & test_var_name = kernel->getTestVariableName();
   AddEliminatedVariableNameIfMissing(trial_var_name);
-  AddTestVariableNameIfMissing(test_var_name);
-  // Register new td kernels map if not present for the test variable
-  if (!_td_kernels_map.Has(test_var_name))
-  {
-    auto kernel_field_map =
-        std::make_shared<Moose::MFEM::NamedFieldsMap<std::vector<std::shared_ptr<MFEMKernel>>>>();
-    _td_kernels_map.Register(test_var_name, std::move(kernel_field_map));
-  }
-  // Register new td kernels map if not present for the test/trial variable pair
-  if (!_td_kernels_map.Get(test_var_name)->Has(trial_var_name))
-  {
-    auto kernels = std::make_shared<std::vector<std::shared_ptr<MFEMKernel>>>();
-    _td_kernels_map.Get(test_var_name)->Register(trial_var_name, std::move(kernels));
-  }
-  _td_kernels_map.GetRef(test_var_name).Get(trial_var_name)->push_back(std::move(kernel));
+  AddTestVariableNameIfMissing(kernel->getTestVariableName());
+  RegisterTerm(_td_kernels_map, trial_var_name, std::move(kernel));
 }
 
 void
@@ -61,13 +47,9 @@ TimeDependentEquationSystem::BuildBilinearForms()
     _blfs.Register(test_var_name, std::make_shared<mfem::ParBilinearForm>(_test_pfespaces.at(i)));
     auto blf = _blfs.GetShared(test_var_name);
     blf->SetAssemblyLevel(_assembly_level);
-    ApplyBoundaryBLFIntegrators<mfem::ParBilinearForm>(
-        test_var_name, test_var_name, blf, _integrated_bc_map, _dt);
-    ApplyDomainBLFIntegrators<mfem::ParBilinearForm>(
-        test_var_name, test_var_name, blf, _kernels_map, _dt);
+    ApplyBLFIntegrators<mfem::ParBilinearForm>(test_var_name, test_var_name, blf, _terms_map, _dt);
     // Apply dt*du/dt contributions from the operator on the trial variable
-    ApplyDomainBLFIntegrators<mfem::ParBilinearForm>(
-        test_var_name, test_var_name, blf, _td_kernels_map);
+    ApplyBLFIntegrators<mfem::ParBilinearForm>(test_var_name, test_var_name, blf, _td_kernels_map);
     // Assemble
     blf->Assemble();
     blf->Finalize();
@@ -77,7 +59,7 @@ TimeDependentEquationSystem::BuildBilinearForms()
                       std::make_shared<mfem::ParBilinearForm>(_test_pfespaces.at(i)));
     auto td_blf = _td_blfs.GetShared(test_var_name);
     td_blf->SetAssemblyLevel(_assembly_level);
-    ApplyDomainBLFIntegrators<mfem::ParBilinearForm>(
+    ApplyBLFIntegrators<mfem::ParBilinearForm>(
         test_var_name, test_var_name, td_blf, _td_kernels_map);
     // Assemble
     td_blf->Assemble();
@@ -106,13 +88,11 @@ TimeDependentEquationSystem::BuildMixedBilinearForms()
       // Register MixedBilinearForm if kernels exist for it, and assemble kernels
       if (test_var_name != coupled_var_name)
       {
-        // Apply all mixed kernels with this test/trial pair
-        ApplyBoundaryBLFIntegrators<mfem::ParMixedBilinearForm>(
-            coupled_var_name, test_var_name, mblf, _integrated_bc_map, _dt);
-        ApplyDomainBLFIntegrators<mfem::ParMixedBilinearForm>(
-            coupled_var_name, test_var_name, mblf, _kernels_map, _dt);
+        // Apply all mixed kernels and integrated BCs with this test/trial pair
+        ApplyBLFIntegrators<mfem::ParMixedBilinearForm>(
+            coupled_var_name, test_var_name, mblf, _terms_map, _dt);
         // Apply dt*du/dt contributions from the operator on the trial variable
-        ApplyDomainBLFIntegrators<mfem::ParMixedBilinearForm>(
+        ApplyBLFIntegrators<mfem::ParMixedBilinearForm>(
             coupled_var_name, test_var_name, mblf, _td_kernels_map);
         if (mblf->GetDBFI()->Size() || mblf->GetBBFI()->Size())
         {
@@ -148,7 +128,7 @@ TimeDependentEquationSystem::BuildMixedBilinearForms()
       if (test_var_name != trial_var_name)
       {
         // Apply all mixed kernels with this test/trial pair
-        ApplyDomainBLFIntegrators<mfem::ParMixedBilinearForm>(
+        ApplyBLFIntegrators<mfem::ParMixedBilinearForm>(
             trial_var_name, test_var_name, td_mblf, _td_kernels_map);
         // Assemble mixed bilinear form
         if (td_mblf->GetDBFI()->Size() || td_mblf->GetBBFI()->Size())
@@ -178,8 +158,7 @@ TimeDependentEquationSystem::BuildNonlinearForms()
     // Apply kernels
     auto nlf = _nlfs.GetShared(test_var_name);
     nlf->SetEssentialTrueDofs(_ess_tdof_lists.at(i));
-    ApplyDomainNLFIntegrators(test_var_name, nlf, _kernels_map, _dt);
-    ApplyBoundaryNLFIntegrators(test_var_name, nlf, _integrated_bc_map, _dt);
+    ApplyNLFIntegrators(test_var_name, nlf, _terms_map, _dt);
   }
   BuildSolutionDependentForms(_dt);
 
@@ -190,7 +169,7 @@ TimeDependentEquationSystem::BuildNonlinearForms()
       for (auto & kernel : *kernels)
         if (std::unique_ptr<mfem::BilinearFormIntegrator>(kernel->createNLBFIntegrator()))
           mooseError("Kernel '",
-                     kernel->name(),
+                     kernel->getMooseObject().name(),
                      "', which acts on the time derivative '",
                      kernel->getTrialVariableName(),
                      "' in the equation of '",

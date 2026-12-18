@@ -23,4 +23,45 @@ MFEMIntegratedBC::MFEMIntegratedBC(const InputParameters & parameters)
 {
 }
 
+namespace
+{
+template <class FormType, class IntegratorType>
+void
+addBCIntegrator(MFEMIntegratedBC & bc, FormType & form, IntegratorType * integ)
+{
+  if (bc.isDGBC())
+    bc.isBoundaryRestricted() ? form.AddBdrFaceIntegrator(integ, bc.getBoundaryMarkers())
+                              : form.AddBdrFaceIntegrator(integ);
+  else
+    bc.isBoundaryRestricted() ? form.AddBoundaryIntegrator(integ, bc.getBoundaryMarkers())
+                              : form.AddBoundaryIntegrator(integ);
+}
+}
+
+void
+MFEMIntegratedBC::addIntegrator(mfem::ParLinearForm & form, mfem::LinearFormIntegrator * integ)
+{
+  addBCIntegrator(*this, form, integ);
+}
+
+void
+MFEMIntegratedBC::addIntegrator(mfem::ParBilinearForm & form, mfem::BilinearFormIntegrator * integ)
+{
+  addBCIntegrator(*this, form, integ);
+}
+
+void
+MFEMIntegratedBC::addIntegrator(mfem::ParMixedBilinearForm & form,
+                                mfem::BilinearFormIntegrator * integ)
+{
+  addBCIntegrator(*this, form, integ);
+}
+
+void
+MFEMIntegratedBC::addIntegrator(mfem::ParNonlinearForm & form,
+                                mfem::NonlinearFormIntegrator * integ)
+{
+  addBCIntegrator(*this, form, integ);
+}
+
 #endif

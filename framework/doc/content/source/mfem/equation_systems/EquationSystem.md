@@ -48,7 +48,9 @@ where $\mathbf{J}$ is the Jacobian, and $\delta \vec{u}$ is the incremental solu
 An equation system of several variables has one residual block $\vec{R}_i$ for each test variable and
 one Jacobian block $\mathbf{J}_{ij} = \partial \vec{R}_i / \partial \vec{u}_j$ for each pair of test and
 trial variables. The terms that kernels and integrated boundary conditions add to the weak form of
-test variable $i$ are supplied by the following methods, each of which returns an MFEM integrator.
+test variable $i$ are supplied by the following methods of `MFEMWeakFormTerm`, the interface they
+share, each of which returns an MFEM integrator. The object that created an integrator adds it to
+each form it belongs to, on the subdomains, boundaries or faces the object acts on.
 
 | Method | Term | Evaluated | Contribution to the Jacobian |
 | - | - | - | - |

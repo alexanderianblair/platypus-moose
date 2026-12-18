@@ -92,47 +92,41 @@ EquationSystem::SetTrialVariableNames()
 void
 EquationSystem::AddKernel(std::shared_ptr<MFEMKernel> kernel)
 {
-  const auto & trial_var_name = kernel->getTrialVariableName();
-  const auto & test_var_name = kernel->getTestVariableName();
-  AddCoupledVariableNameIfMissing(trial_var_name);
-  AddTestVariableNameIfMissing(test_var_name);
-  // Register new kernels map if not present for the test variable
-  if (!_kernels_map.Has(test_var_name))
-  {
-    auto kernel_field_map =
-        std::make_shared<Moose::MFEM::NamedFieldsMap<std::vector<std::shared_ptr<MFEMKernel>>>>();
-    _kernels_map.Register(test_var_name, std::move(kernel_field_map));
-  }
-  // Register new kernels map if not present for the test/trial variable pair
-  if (!_kernels_map.Get(test_var_name)->Has(trial_var_name))
-  {
-    auto kernels = std::make_shared<std::vector<std::shared_ptr<MFEMKernel>>>();
-    _kernels_map.Get(test_var_name)->Register(trial_var_name, std::move(kernels));
-  }
-  _kernels_map.GetRef(test_var_name).Get(trial_var_name)->push_back(std::move(kernel));
+  AddTerm(std::move(kernel));
 }
 
 void
 EquationSystem::AddIntegratedBC(std::shared_ptr<MFEMIntegratedBC> bc)
 {
-  const auto & trial_var_name = bc->getTrialVariableName();
-  const auto & test_var_name = bc->getTestVariableName();
+  AddTerm(std::move(bc));
+}
+
+void
+EquationSystem::AddTerm(std::shared_ptr<MFEMWeakFormTerm> term)
+{
+  const auto & trial_var_name = term->getTrialVariableName();
   AddCoupledVariableNameIfMissing(trial_var_name);
-  AddTestVariableNameIfMissing(test_var_name);
-  // Register new integrated bc map if not present for the test variable
-  if (!_integrated_bc_map.Has(test_var_name))
-  {
-    auto integrated_bc_field_map = std::make_shared<
-        Moose::MFEM::NamedFieldsMap<std::vector<std::shared_ptr<MFEMIntegratedBC>>>>();
-    _integrated_bc_map.Register(test_var_name, std::move(integrated_bc_field_map));
-  }
-  // Register new integrated bc map if not present for the test/trial variable pair
-  if (!_integrated_bc_map.Get(test_var_name)->Has(trial_var_name))
-  {
-    auto bcs = std::make_shared<std::vector<std::shared_ptr<MFEMIntegratedBC>>>();
-    _integrated_bc_map.Get(test_var_name)->Register(trial_var_name, std::move(bcs));
-  }
-  _integrated_bc_map.GetRef(test_var_name).Get(trial_var_name)->push_back(std::move(bc));
+  AddTestVariableNameIfMissing(term->getTestVariableName());
+  RegisterTerm(_terms_map, trial_var_name, std::move(term));
+}
+
+void
+EquationSystem::RegisterTerm(TermsMap & terms_map,
+                             const std::string & trial_var_name,
+                             std::shared_ptr<MFEMWeakFormTerm> term)
+{
+  const auto & test_var_name = term->getTestVariableName();
+  // Register new terms map if not present for the test variable
+  if (!terms_map.Has(test_var_name))
+    terms_map.Register(
+        test_var_name,
+        std::make_shared<NamedFieldsMap<std::vector<std::shared_ptr<MFEMWeakFormTerm>>>>());
+  // Register new terms map if not present for the test/trial variable pair
+  if (!terms_map.Get(test_var_name)->Has(trial_var_name))
+    terms_map.Get(test_var_name)
+        ->Register(trial_var_name,
+                   std::make_shared<std::vector<std::shared_ptr<MFEMWeakFormTerm>>>());
+  terms_map.GetRef(test_var_name).Get(trial_var_name)->push_back(std::move(term));
 }
 
 void
@@ -669,8 +663,7 @@ EquationSystem::BuildLinearForms()
   {
     // Apply kernels
     auto lf = _lfs.GetShared(test_var_name);
-    ApplyDomainLFIntegrators(test_var_name, lf, _kernels_map);
-    ApplyBoundaryLFIntegrators(test_var_name, lf, _integrated_bc_map);
+    ApplyLFIntegrators(test_var_name, lf, _terms_map);
     lf->Assemble();
   }
 
@@ -692,8 +685,7 @@ EquationSystem::BuildNonlinearForms()
     // Apply kernels
     auto nlf = _nlfs.GetShared(test_var_name);
     nlf->SetEssentialTrueDofs(_ess_tdof_lists.at(i));
-    ApplyDomainNLFIntegrators(test_var_name, nlf, _kernels_map, std::nullopt);
-    ApplyBoundaryNLFIntegrators(test_var_name, nlf, _integrated_bc_map, std::nullopt);
+    ApplyNLFIntegrators(test_var_name, nlf, _terms_map, std::nullopt);
   }
   BuildSolutionDependentForms(1.0);
 }
@@ -710,22 +702,25 @@ EquationSystem::BuildSolutionDependentForms(const mfem::real_t scale_factor)
     const auto & test_var_name = _test_var_names.at(i);
     auto & forms = _solution_dependent_forms.at(i);
 
+    // Terms on faces shared between ranks would need the DoFs of neighboring ranks
+    const auto check_no_interior_face_terms =
+        [](const MFEMWeakFormTerm & term, const int num_interior_face_integrators)
+    {
+      if (num_interior_face_integrators)
+        mooseError("DG kernel '",
+                   term.getMooseObject().name(),
+                   "' has solution-dependent coefficients, which are not currently supported for "
+                   "MFEM DG kernels.");
+    };
+
     // Add an integrator created by a kernel or integrated BC to the form acting on a given
     // variable, which is created if it doesn't exist yet
-    const auto add_integrator = [this, i, &test_var_name](auto & variable_forms,
-                                                          const std::string & coupled_var_name,
-                                                          auto & object,
-                                                          mfem::BilinearFormIntegrator * integ)
+    const auto add_integrator = [this, i, &test_var_name, &check_no_interior_face_terms](
+                                    auto & variable_forms,
+                                    const std::string & coupled_var_name,
+                                    MFEMWeakFormTerm & term,
+                                    mfem::BilinearFormIntegrator * integ)
     {
-      if constexpr (std::is_base_of_v<MFEMKernel, std::decay_t<decltype(object)>>)
-        if (object.isDGKernel())
-          // The action of the form on faces shared between ranks would need the DoFs of neighboring
-          // ranks
-          mooseError("DG kernel '",
-                     object.name(),
-                     "' has solution-dependent coefficients, which are not currently supported for "
-                     "MFEM DG kernels.");
-
       const auto [it, inserted] = variable_forms.try_emplace(coupled_var_name);
       if (inserted)
       {
@@ -737,41 +732,44 @@ EquationSystem::BuildSolutionDependentForms(const mfem::real_t scale_factor)
               _gfuncs->GetRef(coupled_var_name).ParFESpace(), fespace);
         std::visit([this](auto & form) { form->SetAssemblyLevel(_assembly_level); }, it->second);
       }
-      std::visit([&object, integ](auto & form) { AddBLFIntegrator(*form, object, integ); },
-                 it->second);
+      std::visit(
+          [&term, integ, &check_no_interior_face_terms](auto & form)
+          {
+            term.addIntegrator(*form, integ);
+            check_no_interior_face_terms(term, form->GetFBFI()->Size());
+          },
+          it->second);
     };
 
-    const auto add_object = [this, i, &forms, &add_integrator](auto & object)
+    const auto add_term =
+        [this, i, &forms, &add_integrator, &check_no_interior_face_terms](MFEMWeakFormTerm & term)
     {
-      if (auto * const integ = object.createNLLFIntegrator())
+      if (auto * const integ = term.createNLLFIntegrator())
       {
         _non_linear = true;
         if (!forms.source)
           forms.source = std::make_unique<mfem::ParLinearForm>(_test_pfespaces.at(i));
-        AddLFIntegrator(*forms.source, object, integ);
+        term.addIntegrator(*forms.source, integ);
+        check_no_interior_face_terms(term, forms.source->GetIFLFI()->Size());
       }
-      if (auto * const integ = object.createNLBFIntegrator())
+      if (auto * const integ = term.createNLBFIntegrator())
       {
         _non_linear = true;
-        const std::string trial_var_name = object.getTrialVariableName();
-        add_integrator(forms.action, trial_var_name, object, integ);
+        const std::string trial_var_name = term.getTrialVariableName();
+        add_integrator(forms.action, trial_var_name, term, integ);
         // Derivative of the term with its coefficients held fixed
         if (VectorContainsName(_trial_var_names, trial_var_name))
-          add_integrator(forms.jacobian, trial_var_name, object, object.createNLBFIntegrator());
+          add_integrator(forms.jacobian, trial_var_name, term, term.createNLBFIntegrator());
       }
       for (const auto & trial_var_name : _trial_var_names)
-        if (auto * const integ = object.createNLJacobianIntegrator(trial_var_name))
-          add_integrator(forms.jacobian, trial_var_name, object, integ);
+        if (auto * const integ = term.createNLJacobianIntegrator(trial_var_name))
+          add_integrator(forms.jacobian, trial_var_name, term, integ);
     };
 
-    if (_kernels_map.Has(test_var_name))
-      for (const auto & [_, kernels] : _kernels_map.GetRef(test_var_name))
-        for (auto & kernel : *kernels)
-          add_object(*kernel);
-    if (_integrated_bc_map.Has(test_var_name))
-      for (const auto & [_, bcs] : _integrated_bc_map.GetRef(test_var_name))
-        for (auto & bc : *bcs)
-          add_object(*bc);
+    if (_terms_map.Has(test_var_name))
+      for (const auto & [_, terms] : _terms_map.GetRef(test_var_name))
+        for (auto & term : *terms)
+          add_term(*term);
   }
 }
 
@@ -787,10 +785,7 @@ EquationSystem::BuildBilinearForms()
     // Apply kernels
     auto blf = _blfs.GetShared(test_var_name);
     blf->SetAssemblyLevel(_assembly_level);
-    ApplyBoundaryBLFIntegrators<mfem::ParBilinearForm>(
-        test_var_name, test_var_name, blf, _integrated_bc_map);
-    ApplyDomainBLFIntegrators<mfem::ParBilinearForm>(
-        test_var_name, test_var_name, blf, _kernels_map);
+    ApplyBLFIntegrators<mfem::ParBilinearForm>(test_var_name, test_var_name, blf, _terms_map);
     // Assemble
     blf->Assemble();
     blf->Finalize();
@@ -815,15 +810,14 @@ EquationSystem::BuildMixedBilinearForms()
       const auto & coupled_var_name = _coupled_var_names.at(j);
       auto mblf = std::make_shared<mfem::ParMixedBilinearForm>(_coupled_pfespaces.at(j),
                                                                _test_pfespaces.at(i));
-      // Register MixedBilinearForm if kernels exist for it, and assemble kernels
-      if (_kernels_map.Has(test_var_name) &&
-          _kernels_map.Get(test_var_name)->Has(coupled_var_name) &&
+      // Register MixedBilinearForm if kernels or integrated BCs exist for it, and assemble them
+      if (_terms_map.Has(test_var_name) && _terms_map.Get(test_var_name)->Has(coupled_var_name) &&
           test_var_name != coupled_var_name)
       {
         mblf->SetAssemblyLevel(_assembly_level);
-        // Apply all mixed kernels with this test/trial pair
-        ApplyDomainBLFIntegrators<mfem::ParMixedBilinearForm>(
-            coupled_var_name, test_var_name, mblf, _kernels_map);
+        // Apply all mixed kernels and integrated BCs with this test/trial pair
+        ApplyBLFIntegrators<mfem::ParMixedBilinearForm>(
+            coupled_var_name, test_var_name, mblf, _terms_map);
         // Assemble mixed bilinear forms
         mblf->Assemble();
         mblf->Finalize();
@@ -847,63 +841,32 @@ EquationSystem::BuildEquationSystem()
 }
 
 void
-EquationSystem::AddLFIntegrator(mfem::ParLinearForm & form,
-                                MFEMKernel & kernel,
-                                mfem::LinearFormIntegrator * integ)
+EquationSystem::ApplyLFIntegrators(const std::string & test_var_name,
+                                   std::shared_ptr<mfem::ParLinearForm> form,
+                                   TermsMap & terms_map)
 {
-  kernel.isSubdomainRestricted() ? form.AddDomainIntegrator(integ, kernel.getSubdomainMarkers())
-                                 : form.AddDomainIntegrator(integ);
+  if (terms_map.Has(test_var_name) && terms_map.Get(test_var_name)->Has(test_var_name))
+    for (auto & term : terms_map.GetRef(test_var_name).GetRef(test_var_name))
+      if (auto * const integ = term->createLFIntegrator())
+        term->addIntegrator(*form, integ);
 }
 
 void
-EquationSystem::AddLFIntegrator(mfem::ParLinearForm & form,
-                                MFEMIntegratedBC & bc,
-                                mfem::LinearFormIntegrator * integ)
+EquationSystem::ApplyNLFIntegrators(const std::string & test_var_name,
+                                    std::shared_ptr<mfem::ParNonlinearForm> form,
+                                    TermsMap & terms_map,
+                                    std::optional<mfem::real_t> scale_factor)
 {
-  bc.isDGBC()                 ? bc.isBoundaryRestricted()
-                                    ? form.AddBdrFaceIntegrator(integ, bc.getBoundaryMarkers())
-                                    : form.AddBdrFaceIntegrator(integ)
-                  : bc.isBoundaryRestricted() ? form.AddBoundaryIntegrator(integ, bc.getBoundaryMarkers())
-                              : form.AddBoundaryIntegrator(integ);
-}
-
-void
-EquationSystem::ApplyDomainLFIntegrators(
-    const std::string & test_var_name,
-    std::shared_ptr<mfem::ParLinearForm> form,
-    NamedFieldsMap<NamedFieldsMap<std::vector<std::shared_ptr<MFEMKernel>>>> & kernels_map)
-{
-  if (kernels_map.Has(test_var_name) && kernels_map.Get(test_var_name)->Has(test_var_name))
-  {
-    auto kernels = kernels_map.GetRef(test_var_name).GetRef(test_var_name);
-    for (auto & kernel : kernels)
-    {
-      mfem::LinearFormIntegrator * integ = kernel->createLFIntegrator();
-
-      if (integ)
-        AddLFIntegrator(*form, *kernel, integ);
-    }
-  }
-}
-
-void
-EquationSystem::ApplyDomainNLFIntegrators(
-    const std::string & test_var_name,
-    std::shared_ptr<mfem::ParNonlinearForm> form,
-    NamedFieldsMap<NamedFieldsMap<std::vector<std::shared_ptr<MFEMKernel>>>> & kernels_map,
-    std::optional<mfem::real_t> scale_factor)
-{
-  if (kernels_map.Has(test_var_name))
-    for (const auto & [trial_var_name, kernels] : kernels_map.GetRef(test_var_name))
-      for (auto & kernel : *kernels)
-        if (auto * integ = kernel->createNLIntegrator())
+  if (terms_map.Has(test_var_name))
+    for (const auto & [trial_var_name, terms] : terms_map.GetRef(test_var_name))
+      for (auto & term : *terms)
+        if (auto * integ = term->createNLIntegrator())
         {
           if (_gradient_required && (trial_var_name != test_var_name))
-            mooseError("Support for off-diagonal MFEM nonlinear domain integrators in conjunction "
-                       "with a nonlinear solver that requires a gradient is not currently "
-                       "implemented. Kernel '",
-                       kernel->name(),
-                       "' contributes to test variable '",
+            mooseError("Support for off-diagonal MFEM nonlinear integrators in conjunction with a "
+                       "nonlinear solver that requires a gradient is not currently implemented. ",
+                       term->getMooseObject().typeAndName(),
+                       " contributes to test variable '",
                        test_var_name,
                        "' from trial variable '",
                        trial_var_name,
@@ -913,65 +876,7 @@ EquationSystem::ApplyDomainNLFIntegrators(
           _non_linear = true;
           if (scale_factor.has_value())
             integ = new NLScaleIntegrator(integ, scale_factor.value(), true);
-          kernel->isSubdomainRestricted()
-              ? form->AddDomainIntegrator(std::move(integ), kernel->getSubdomainMarkers())
-              : form->AddDomainIntegrator(std::move(integ));
-        }
-}
-
-void
-EquationSystem::ApplyBoundaryLFIntegrators(
-    const std::string & test_var_name,
-    std::shared_ptr<mfem::ParLinearForm> form,
-    NamedFieldsMap<NamedFieldsMap<std::vector<std::shared_ptr<MFEMIntegratedBC>>>> &
-        integrated_bc_map)
-{
-  if (integrated_bc_map.Has(test_var_name) &&
-      integrated_bc_map.Get(test_var_name)->Has(test_var_name))
-  {
-    auto bcs = integrated_bc_map.GetRef(test_var_name).GetRef(test_var_name);
-    for (auto & bc : bcs)
-    {
-      mfem::LinearFormIntegrator * integ = bc->createLFIntegrator();
-
-      if (integ)
-        AddLFIntegrator(*form, *bc, integ);
-    }
-  }
-}
-
-void
-EquationSystem::ApplyBoundaryNLFIntegrators(
-    const std::string & test_var_name,
-    std::shared_ptr<mfem::ParNonlinearForm> form,
-    NamedFieldsMap<NamedFieldsMap<std::vector<std::shared_ptr<MFEMIntegratedBC>>>> &
-        integrated_bc_map,
-    std::optional<mfem::real_t> scale_factor)
-{
-  if (integrated_bc_map.Has(test_var_name))
-    for (const auto & [trial_var_name, bcs] : integrated_bc_map.GetRef(test_var_name))
-      for (auto & bc : *bcs)
-        if (auto * integ = bc->createNLIntegrator())
-        {
-          if (_gradient_required && (test_var_name != trial_var_name))
-            mooseError(
-                "Support for Off-diagonal MFEM nonlinear boundary integrators in conjunction with "
-                "a nonlinear solver that requires a gradient is not currently "
-                "implemented. Boundary condition '",
-                bc->name(),
-                "' contributes to test variable '",
-                test_var_name,
-                "' from trial variable '",
-                trial_var_name,
-                "'. Use createNLBFIntegrator() and createNLJacobianIntegrator() instead of "
-                "createNLIntegrator() to add off-diagonal nonlinear terms.");
-
-          _non_linear = true;
-          if (scale_factor.has_value())
-            integ = new NLScaleIntegrator(integ, scale_factor.value(), true);
-          bc->isBoundaryRestricted()
-              ? form->AddBoundaryIntegrator(std::move(integ), bc->getBoundaryMarkers())
-              : form->AddBoundaryIntegrator(std::move(integ));
+          term->addIntegrator(*form, integ);
         }
 }
 
@@ -990,8 +895,7 @@ EquationSystem::BuildBilinearFormForFESpace(const std::string & var_name,
 {
   auto blf = std::make_shared<mfem::ParBilinearForm>(&fespace);
   blf->SetAssemblyLevel(assembly_level);
-  ApplyBoundaryBLFIntegrators<mfem::ParBilinearForm>(var_name, var_name, blf, _integrated_bc_map);
-  ApplyDomainBLFIntegrators<mfem::ParBilinearForm>(var_name, var_name, blf, _kernels_map);
+  ApplyBLFIntegrators<mfem::ParBilinearForm>(var_name, var_name, blf, _terms_map);
   blf->Assemble();
   blf->Finalize();
   return blf;
@@ -1003,8 +907,7 @@ EquationSystem::BuildNonlinearFormForFESpace(const std::string & var_name,
                                              mfem::AssemblyLevel /*assembly_level*/)
 {
   auto nlf = std::make_shared<mfem::ParNonlinearForm>(&fespace);
-  ApplyDomainNLFIntegrators(var_name, nlf, _kernels_map, std::nullopt);
-  ApplyBoundaryNLFIntegrators(var_name, nlf, _integrated_bc_map, std::nullopt);
+  ApplyNLFIntegrators(var_name, nlf, _terms_map, std::nullopt);
   return nlf;
 }
 

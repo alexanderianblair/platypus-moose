@@ -13,7 +13,9 @@ boundary integrators to the weak form on the set of user-specified boundaries.
 
 `MFEMIntegratedBC` applies boundary integrator(s) to the weak form equation that is labeled
 according to the test variable name returned from `getTestVariableName()`, similar to
-[MFEMKernel.md] for domain integrators.
+[MFEMKernel.md] for domain integrators. The integrators are supplied by the same methods as those of
+kernels, described in [EquationSystem.md], and may act on a trial variable other than the test
+variable.
 
 !if-end!
 

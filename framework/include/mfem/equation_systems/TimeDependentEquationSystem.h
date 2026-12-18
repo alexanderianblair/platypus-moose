@@ -37,8 +37,9 @@ protected:
   /// Timestep size
   mfem::real_t _dt;
 
-  Moose::MFEM::NamedFieldsMap<Moose::MFEM::NamedFieldsMap<std::vector<std::shared_ptr<MFEMKernel>>>>
-      _td_kernels_map;
+  /// Kernels acting on time derivatives, named according to test variable and the time integral of
+  /// the trial variable
+  TermsMap _td_kernels_map;
   /// Containers to store contributions to weak form of the form (F du/dt, v)
   Moose::MFEM::NamedFieldsMap<mfem::ParBilinearForm> _td_blfs;
   Moose::MFEM::NamedFieldsMap<Moose::MFEM::NamedFieldsMap<mfem::ParMixedBilinearForm>>

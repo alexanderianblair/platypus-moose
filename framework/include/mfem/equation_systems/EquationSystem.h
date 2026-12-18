@@ -20,6 +20,7 @@
 #include "MFEMContainers.h"
 #include "MFEMKernel.h"
 #include "MFEMMixedBilinearFormKernel.h"
+#include "MFEMWeakFormTerm.h"
 #include "ScaleIntegrator.h"
 #include "NLScaleIntegrator.h"
 
@@ -180,6 +181,16 @@ public:
   virtual void BuildEquationSystem();
 
 protected:
+  /// Objects adding terms to the weak form, named according to test and trial variables
+  using TermsMap = NamedFieldsMap<NamedFieldsMap<std::vector<std::shared_ptr<MFEMWeakFormTerm>>>>;
+
+  /// Add a kernel or integrated BC, registering its variables and terms
+  void AddTerm(std::shared_ptr<MFEMWeakFormTerm> term);
+  /// Store term in terms_map under its test variable and the given trial variable
+  static void RegisterTerm(TermsMap & terms_map,
+                           const std::string & trial_var_name,
+                           std::shared_ptr<MFEMWeakFormTerm> term);
+
   /// Add coupled variable to EquationSystem.
   virtual void AddCoupledVariableNameIfMissing(const std::string & coupled_var_name);
   /// Add eliminated variable to EquationSystem.
@@ -263,85 +274,33 @@ protected:
   /// evaluated at the state held by the gridfunctions
   void AddSolutionDependentResidual(int i, mfem::Vector & residual) const;
 
-  ///@{ Add an integrator to a form, with the restrictions of the object that created it
-  template <class FormType>
-  static void
-  AddBLFIntegrator(FormType & form, MFEMKernel & kernel, mfem::BilinearFormIntegrator * integ);
-  template <class FormType>
-  static void
-  AddBLFIntegrator(FormType & form, MFEMIntegratedBC & bc, mfem::BilinearFormIntegrator * integ);
-  static void AddLFIntegrator(mfem::ParLinearForm & form,
-                              MFEMKernel & kernel,
-                              mfem::LinearFormIntegrator * integ);
-  static void AddLFIntegrator(mfem::ParLinearForm & form,
-                              MFEMIntegratedBC & bc,
-                              mfem::LinearFormIntegrator * integ);
-  ///@}
-
   /**
-   * Template method for applying BilinearFormIntegrators on domains from kernels to a BilinearForm,
-   * or MixedBilinearForm
+   * Add the BilinearFormIntegrators of the terms acting on the trial variable in the weak form of
+   * the test variable to a BilinearForm, or MixedBilinearForm
    */
   template <class FormType>
-  void ApplyDomainBLFIntegrators(
-      const std::string & trial_var_name,
-      const std::string & test_var_name,
-      std::shared_ptr<FormType> form,
-      NamedFieldsMap<NamedFieldsMap<std::vector<std::shared_ptr<MFEMKernel>>>> & kernels_map,
-      std::optional<mfem::real_t> scale_factor = std::nullopt);
+  void ApplyBLFIntegrators(const std::string & trial_var_name,
+                           const std::string & test_var_name,
+                           std::shared_ptr<FormType> form,
+                           TermsMap & terms_map,
+                           std::optional<mfem::real_t> scale_factor = std::nullopt);
 
   /**
-   * Apply domain LinearFormIntegrators from kernels to the linear form associated with the
-   * supplied test variable.
+   * Add the LinearFormIntegrators of the terms in the weak form of the supplied test variable to
+   * its linear form.
    */
-  void ApplyDomainLFIntegrators(
-      const std::string & test_var_name,
-      std::shared_ptr<mfem::ParLinearForm> form,
-      NamedFieldsMap<NamedFieldsMap<std::vector<std::shared_ptr<MFEMKernel>>>> & kernels_map);
+  void ApplyLFIntegrators(const std::string & test_var_name,
+                          std::shared_ptr<mfem::ParLinearForm> form,
+                          TermsMap & terms_map);
 
   /**
-   * Apply domain NonlinearFormIntegrators from kernels to the nonlinear form associated with the
-   * supplied test variable.
+   * Add the NonlinearFormIntegrators of the terms in the weak form of the supplied test variable to
+   * its nonlinear form.
    */
-  void ApplyDomainNLFIntegrators(
-      const std::string & test_var_name,
-      std::shared_ptr<mfem::ParNonlinearForm> form,
-      NamedFieldsMap<NamedFieldsMap<std::vector<std::shared_ptr<MFEMKernel>>>> & kernels_map,
-      std::optional<mfem::real_t> scale_factor = std::nullopt);
-
-  /**
-   * Template method for applying BilinearFormIntegrators on boundaries from integrated boundary
-   * conditions to a BilinearForm, or MixedBilinearForm.
-   */
-  template <class FormType>
-  void ApplyBoundaryBLFIntegrators(
-      const std::string & trial_var_name,
-      const std::string & test_var_name,
-      std::shared_ptr<FormType> form,
-      NamedFieldsMap<NamedFieldsMap<std::vector<std::shared_ptr<MFEMIntegratedBC>>>> &
-          integrated_bc_map,
-      std::optional<mfem::real_t> scale_factor = std::nullopt);
-
-  /**
-   * Apply boundary LinearFormIntegrators from integrated boundary conditions to the linear form
-   * associated with the supplied test variable.
-   */
-  void ApplyBoundaryLFIntegrators(
-      const std::string & test_var_name,
-      std::shared_ptr<mfem::ParLinearForm> form,
-      NamedFieldsMap<NamedFieldsMap<std::vector<std::shared_ptr<MFEMIntegratedBC>>>> &
-          integrated_bc_map);
-
-  /**
-   * Apply boundary NonlinearFormIntegrators from integrated boundary conditions to the nonlinear
-   * form associated with the supplied test variable.
-   */
-  void ApplyBoundaryNLFIntegrators(
-      const std::string & test_var_name,
-      std::shared_ptr<mfem::ParNonlinearForm> form,
-      NamedFieldsMap<NamedFieldsMap<std::vector<std::shared_ptr<MFEMIntegratedBC>>>> &
-          integrated_bc_map,
-      std::optional<mfem::real_t> scale_factor = std::nullopt);
+  void ApplyNLFIntegrators(const std::string & test_var_name,
+                           std::shared_ptr<mfem::ParNonlinearForm> form,
+                           TermsMap & terms_map,
+                           std::optional<mfem::real_t> scale_factor = std::nullopt);
 
   /// Names of all trial variables of kernels and boundary conditions
   /// added to this EquationSystem.
@@ -393,12 +352,9 @@ protected:
   std::vector<mfem::Array<int>> _ess_bdr_markers;
 
   mfem::Array2D<const mfem::HypreParMatrix *> _h_blocks, _jacobian_blocks;
-  /// Arrays to store kernels to act on each component of weak form.
+  /// Arrays to store kernels and integrated BCs to act on each component of weak form.
   /// Named according to test and trial variables.
-  NamedFieldsMap<NamedFieldsMap<std::vector<std::shared_ptr<MFEMKernel>>>> _kernels_map;
-  /// Arrays to store integrated BCs to act on each component of weak form.
-  /// Named according to test and trial variables.
-  NamedFieldsMap<NamedFieldsMap<std::vector<std::shared_ptr<MFEMIntegratedBC>>>> _integrated_bc_map;
+  TermsMap _terms_map;
   /// Arrays to store essential BCs to act on each component of weak form.
   /// Named according to test variable.
   NamedFieldsMap<std::vector<std::shared_ptr<MFEMEssentialBC>>> _essential_bc_map;
@@ -452,80 +408,20 @@ EquationSystem::CheckConstrainedVariablesAreTrialVariables(
 
 template <class FormType>
 void
-EquationSystem::AddBLFIntegrator(FormType & form,
-                                 MFEMKernel & kernel,
-                                 mfem::BilinearFormIntegrator * integ)
+EquationSystem::ApplyBLFIntegrators(const std::string & trial_var_name,
+                                    const std::string & test_var_name,
+                                    std::shared_ptr<FormType> form,
+                                    TermsMap & terms_map,
+                                    std::optional<mfem::real_t> scale_factor)
 {
-  kernel.isDGKernel()              ? form.AddInteriorFaceIntegrator(integ)
-  : kernel.isSubdomainRestricted() ? form.AddDomainIntegrator(integ, kernel.getSubdomainMarkers())
-                                   : form.AddDomainIntegrator(integ);
-}
-
-template <class FormType>
-void
-EquationSystem::AddBLFIntegrator(FormType & form,
-                                 MFEMIntegratedBC & bc,
-                                 mfem::BilinearFormIntegrator * integ)
-{
-  bc.isDGBC()                 ? bc.isBoundaryRestricted()
-                                    ? form.AddBdrFaceIntegrator(integ, bc.getBoundaryMarkers())
-                                    : form.AddBdrFaceIntegrator(integ)
-                  : bc.isBoundaryRestricted() ? form.AddBoundaryIntegrator(integ, bc.getBoundaryMarkers())
-                              : form.AddBoundaryIntegrator(integ);
-}
-
-template <class FormType>
-void
-EquationSystem::ApplyDomainBLFIntegrators(
-    const std::string & trial_var_name,
-    const std::string & test_var_name,
-    std::shared_ptr<FormType> form,
-    NamedFieldsMap<NamedFieldsMap<std::vector<std::shared_ptr<MFEMKernel>>>> & kernels_map,
-    std::optional<mfem::real_t> scale_factor)
-{
-  if (kernels_map.Has(test_var_name) && kernels_map.Get(test_var_name)->Has(trial_var_name))
-  {
-    auto kernels = kernels_map.GetRef(test_var_name).GetRef(trial_var_name);
-    for (auto & kernel : kernels)
-    {
-      mfem::BilinearFormIntegrator * integ = kernel->createBFIntegrator();
-
-      if (integ)
+  if (terms_map.Has(test_var_name) && terms_map.Get(test_var_name)->Has(trial_var_name))
+    for (auto & term : terms_map.GetRef(test_var_name).GetRef(trial_var_name))
+      if (auto * integ = term->createBFIntegrator())
       {
         if (scale_factor.has_value())
           integ = new ScaleIntegrator(integ, scale_factor.value(), true);
-        AddBLFIntegrator(*form, *kernel, integ);
+        term->addIntegrator(*form, integ);
       }
-    }
-  }
-}
-
-template <class FormType>
-void
-EquationSystem::ApplyBoundaryBLFIntegrators(
-    const std::string & trial_var_name,
-    const std::string & test_var_name,
-    std::shared_ptr<FormType> form,
-    NamedFieldsMap<NamedFieldsMap<std::vector<std::shared_ptr<MFEMIntegratedBC>>>> &
-        integrated_bc_map,
-    std::optional<mfem::real_t> scale_factor)
-{
-  if (integrated_bc_map.Has(test_var_name) &&
-      integrated_bc_map.Get(test_var_name)->Has(trial_var_name))
-  {
-    auto bcs = integrated_bc_map.GetRef(test_var_name).GetRef(trial_var_name);
-    for (auto & bc : bcs)
-    {
-      mfem::BilinearFormIntegrator * integ = bc->createBFIntegrator();
-
-      if (integ)
-      {
-        if (scale_factor.has_value())
-          integ = new ScaleIntegrator(integ, scale_factor.value(), true);
-        AddBLFIntegrator(*form, *bc, integ);
-      }
-    }
-  }
 }
 
 } // namespace Moose::MFEM

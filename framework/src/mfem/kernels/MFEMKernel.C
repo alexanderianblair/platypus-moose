@@ -35,4 +35,40 @@ MFEMKernel::MFEMKernel(const InputParameters & parameters)
 {
 }
 
+namespace
+{
+template <class FormType, class IntegratorType>
+void
+addKernelIntegrator(MFEMKernel & kernel, FormType & form, IntegratorType * integ)
+{
+  kernel.isDGKernel()              ? form.AddInteriorFaceIntegrator(integ)
+  : kernel.isSubdomainRestricted() ? form.AddDomainIntegrator(integ, kernel.getSubdomainMarkers())
+                                   : form.AddDomainIntegrator(integ);
+}
+}
+
+void
+MFEMKernel::addIntegrator(mfem::ParLinearForm & form, mfem::LinearFormIntegrator * integ)
+{
+  addKernelIntegrator(*this, form, integ);
+}
+
+void
+MFEMKernel::addIntegrator(mfem::ParBilinearForm & form, mfem::BilinearFormIntegrator * integ)
+{
+  addKernelIntegrator(*this, form, integ);
+}
+
+void
+MFEMKernel::addIntegrator(mfem::ParMixedBilinearForm & form, mfem::BilinearFormIntegrator * integ)
+{
+  addKernelIntegrator(*this, form, integ);
+}
+
+void
+MFEMKernel::addIntegrator(mfem::ParNonlinearForm & form, mfem::NonlinearFormIntegrator * integ)
+{
+  addKernelIntegrator(*this, form, integ);
+}
+
 #endif

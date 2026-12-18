@@ -462,8 +462,7 @@ TEST_F(MFEMKernelTest, RejectsOffDiagonalNonlinearKernelWhenBuildingEquationSyst
   catch (const std::runtime_error & error)
   {
     const std::string message(error.what());
-    EXPECT_TRUE(message.find("off-diagonal MFEM nonlinear domain integrators") !=
-                std::string::npos);
+    EXPECT_TRUE(message.find("off-diagonal MFEM nonlinear integrators") != std::string::npos);
     EXPECT_TRUE(message.find("requires a gradient") != std::string::npos);
   }
 }
