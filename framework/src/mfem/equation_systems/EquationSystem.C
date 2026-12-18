@@ -489,7 +489,16 @@ FormOperator(mfem::ParBilinearForm & form,
              const mfem::Array<int> & /*ess_test_tdofs*/,
              mfem::OperatorHandle & op)
 {
-  form.FormSystemMatrix(ess_trial_tdofs, op);
+  if (form.GetAssemblyLevel() != mfem::AssemblyLevel::LEGACY)
+  {
+    form.FormSystemMatrix(ess_trial_tdofs, op);
+    return;
+  }
+  // FormSystemMatrix would delete the local sparse matrix, whose sparsity pattern Reassemble
+  // otherwise reuses
+  auto * const mat = form.ParallelAssemble();
+  delete mat->EliminateRowsCols(ess_trial_tdofs);
+  op.Reset(mat);
 }
 
 void
@@ -752,18 +761,23 @@ EquationSystem::BuildSolutionDependentForms(const mfem::real_t scale_factor)
         term.addIntegrator(*forms.source, integ);
         check_no_interior_face_terms(term, forms.source->GetIFLFI()->Size());
       }
+      bool linear_in_trial_var = false;
       if (auto * const integ = term.createNLBFIntegrator())
       {
         _non_linear = true;
-        const std::string trial_var_name = term.getTrialVariableName();
-        add_integrator(forms.action, trial_var_name, term, integ);
-        // Derivative of the term with its coefficients held fixed
-        if (VectorContainsName(_trial_var_names, trial_var_name))
-          add_integrator(forms.jacobian, trial_var_name, term, term.createNLBFIntegrator());
+        linear_in_trial_var = true;
+        add_integrator(forms.action, term.getTrialVariableName(), term, integ);
       }
       for (const auto & trial_var_name : _trial_var_names)
-        if (auto * const integ = term.createNLJacobianIntegrator(trial_var_name))
+      {
+        auto * integ = term.createNLJacobianIntegrator(trial_var_name);
+        // Without derivatives of its coefficients, the derivative of a term linear in its trial
+        // variable is the term with its coefficients held fixed
+        if (!integ && linear_in_trial_var && trial_var_name == term.getTrialVariableName())
+          integ = term.createNLBFIntegrator();
+        if (integ)
           add_integrator(forms.jacobian, trial_var_name, term, integ);
+      }
     };
 
     if (_terms_map.Has(test_var_name))

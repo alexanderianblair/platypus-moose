@@ -49,9 +49,11 @@ public:
 
   /// Create MFEM integrator for the derivative, with respect to the trial variable jacobian_var_name
   /// of the equation system, of the LHS minus the RHS of the terms this object adds to the weak form.
-  /// This must exclude the derivatives the equation system obtains itself: the gradient of
-  /// createNLIntegrator(), and createNLBFIntegrator() with its coefficients held fixed. Returns
-  /// nullptr if there are no other dependencies on jacobian_var_name. Ownership managed by the caller.
+  /// This must exclude the gradient of createNLIntegrator(), which the equation system obtains
+  /// itself. For the trial variable of createNLBFIntegrator(), the integrator must include that term
+  /// with its coefficients held fixed, so that both can be assembled in one pass; if it is nullptr,
+  /// the equation system uses createNLBFIntegrator() alone. Returns nullptr if there are no other
+  /// dependencies on jacobian_var_name. Ownership managed by the caller.
   virtual mfem::BilinearFormIntegrator *
   createNLJacobianIntegrator(const std::string & /*jacobian_var_name*/)
   {

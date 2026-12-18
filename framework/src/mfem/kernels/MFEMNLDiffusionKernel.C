@@ -77,11 +77,19 @@ MFEMNLDiffusionKernel::createNLJacobianIntegrator(const std::string & jacobian_v
     return nullptr;
   // ((dk/dc) grad u dc, grad v), where c is u or a coupled variable.
   // mfem::MixedScalarWeakDivergenceIntegrator includes a negative sign.
-  return new Moose::MFEM::ScaleIntegrator(
+  auto * const dk_dc_integ = new Moose::MFEM::ScaleIntegrator(
       new Moose::MFEM::JacobianIntegrator<mfem::MixedScalarWeakDivergenceIntegrator>(diffusionRule,
                                                                                      it->second),
       -1.0,
       true);
+  if (jacobian_var_name != getTrialVariableName())
+    return dk_dc_integ;
+
+  // The derivative with respect to u also includes (k grad du, grad v)
+  auto * const sum = new mfem::SumIntegrator;
+  sum->AddIntegrator(createNLBFIntegrator());
+  sum->AddIntegrator(dk_dc_integ);
+  return sum;
 }
 
 #endif

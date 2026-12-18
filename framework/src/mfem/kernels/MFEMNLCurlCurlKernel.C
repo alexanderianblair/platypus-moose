@@ -62,7 +62,10 @@ MFEMNLCurlCurlKernel::MFEMNLCurlCurlKernel(const InputParameters & parameters)
     _curlu_hat_coef(_curlu_vec_coef, getParam<mfem::real_t>("curlu_zero_tol")),
     _curlu_hat_outer_coef(_curlu_hat_coef, _curlu_hat_coef),
     _dk_dcurlu_curlu_coef(getScalarCoefficient("curlu_dk_dcurlu_coefficient"),
-                          _curlu_hat_outer_coef)
+                          _curlu_hat_outer_coef),
+    _identity_coef(_curlu_vec_coef.GetVDim()),
+    _k_identity_coef(_k_coef, _identity_coef),
+    _dflux_dcurlu_coef(_k_identity_coef, _dk_dcurlu_curlu_coef)
 {
   for (const auto & [coupled_var_name, dk_dcoupled_coef] : _dk_dcoupled_coefs)
     _dk_dcoupled_curlu_coefs.try_emplace(coupled_var_name, *dk_dcoupled_coef, _curlu_vec_coef);
@@ -77,11 +80,12 @@ MFEMNLCurlCurlKernel::createNLBFIntegrator()
 mfem::BilinearFormIntegrator *
 MFEMNLCurlCurlKernel::createNLJacobianIntegrator(const std::string & jacobian_var_name)
 {
-  // (|curl u| dk/d|curl u| (hat(curl u) . curl du) hat(curl u), curl v). A derivative left at its
-  // default of zero adds nothing to the Jacobian.
+  // (k curl du + |curl u| dk/d|curl u| (hat(curl u) . curl du) hat(curl u), curl v), which includes
+  // the term of createNLBFIntegrator(). With the derivative left at its default of zero, only that
+  // term remains, which the equation system then adds itself.
   if (jacobian_var_name == getTrialVariableName())
     return isParamSetByUser("curlu_dk_dcurlu_coefficient")
-               ? new mfem::CurlCurlIntegrator(_dk_dcurlu_curlu_coef)
+               ? new mfem::CurlCurlIntegrator(_dflux_dcurlu_coef)
                : nullptr;
 
   const auto it = _dk_dcoupled_curlu_coefs.find(jacobian_var_name);

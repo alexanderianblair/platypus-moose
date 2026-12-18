@@ -58,13 +58,16 @@ each form it belongs to, on the subdomains, boundaries or faces the object acts 
 | `createBFIntegrator()` | Linear in the trial variable $j$ | Once per solve | $\mathbf{J}_{ij}$ |
 | `createNLIntegrator()` | Nonlinear in the test variable $i$ | At each iterate | $\mathbf{J}_{ii}$, from the gradient of the integrator |
 | `createNLLFIntegrator()` | Source on the RHS with solution-dependent coefficients | At each iterate | None |
-| `createNLBFIntegrator()` | Linear in the trial variable $j$ with solution-dependent coefficients | At each iterate | $\mathbf{J}_{ij}$, with its coefficients held fixed |
+| `createNLBFIntegrator()` | Linear in the trial variable $j$ with solution-dependent coefficients | At each iterate | $\mathbf{J}_{ij}$, with its coefficients held fixed, unless replaced as below |
 
 The remaining contributions to the Jacobian, from the derivatives of the coefficients with respect to
 any variable $k$, are supplied by `createNLJacobianIntegrator()`. Its integrator must give the
 derivative of the terms on the LHS minus those on the RHS, so has the opposite sign for sources. These
 contributions affect only the rate at which Newton's method converges, not the solution it converges
 to. They should be evaluated with the same quadrature rule as the term they are the derivative of.
+For the trial variable $j$ of `createNLBFIntegrator()`, the integrator replaces that term with its
+coefficients held fixed, so must include it, which allows the whole derivative to be assembled in one
+pass.
 
 A term whose coefficients depend on the solution must not be supplied by `createLFIntegrator()` or
 `createBFIntegrator()`, as its coefficients would be fixed at the values they had before the solve.

@@ -68,7 +68,16 @@ public:
 
   mfem::BilinearFormIntegrator * createNLJacobianIntegrator(const std::string & name) override
   {
-    return name == "u" ? createMass(_du_total_coef) : name == "v" ? createMass(_dv_coef) : nullptr;
+    auto * const integ = name == "u"   ? createMass(_du_total_coef)
+                         : name == "v" ? createMass(_dv_coef)
+                                       : nullptr;
+    if (!integ || name != _trial_var_name)
+      return integ;
+    // The derivative with respect to p also includes (u^2 dp, w)
+    auto * const sum = new mfem::SumIntegrator;
+    sum->AddIntegrator(createNLBFIntegrator());
+    sum->AddIntegrator(integ);
+    return sum;
   }
 
 private:

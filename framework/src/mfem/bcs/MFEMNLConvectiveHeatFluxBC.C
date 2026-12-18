@@ -62,7 +62,8 @@ MFEMNLConvectiveHeatFluxBC::MFEMNLConvectiveHeatFluxBC(const InputParameters & p
     _d_heat_transfer_dT_T_coef(_d_heat_transfer_dT_coef, _T_coef),
     _d_heat_transfer_dT_T_inf_coef(_d_heat_transfer_dT_coef, _T_inf_coef),
     _heat_transfer_d_T_inf_dT_coef(_heat_transfer_coef, _d_T_inf_dT_coef),
-    _d_source_dT_coef(_d_heat_transfer_dT_T_inf_coef, _heat_transfer_d_T_inf_dT_coef, -1.0, -1.0)
+    _d_source_dT_coef(_d_heat_transfer_dT_T_inf_coef, _heat_transfer_d_T_inf_dT_coef, -1.0, -1.0),
+    _d_lhs_dT_coef(_heat_transfer_coef, _d_heat_transfer_dT_T_coef)
 {
 }
 
@@ -81,7 +82,8 @@ MFEMNLConvectiveHeatFluxBC::createNLBFIntegrator()
 mfem::BilinearFormIntegrator *
 MFEMNLConvectiveHeatFluxBC::createNLJacobianIntegrator(const std::string & jacobian_var_name)
 {
-  // Derivatives left at their defaults of zero add nothing to the Jacobian
+  // With the derivatives left at their defaults of zero, only the term of createNLBFIntegrator()
+  // remains, which the equation system then adds itself
   if (jacobian_var_name != getTrialVariableName() ||
       !(isParamSetByUser("d_heat_transfer_dT_coefficient") ||
         isParamSetByUser("d_T_infinity_dT_coefficient")))
@@ -89,7 +91,7 @@ MFEMNLConvectiveHeatFluxBC::createNLJacobianIntegrator(const std::string & jacob
 
   // Each derivative is evaluated with the rule of the term it is the derivative of
   auto * const sum = new mfem::SumIntegrator;
-  sum->AddIntegrator(new mfem::BoundaryMassIntegrator(_d_heat_transfer_dT_T_coef));
+  sum->AddIntegrator(new mfem::BoundaryMassIntegrator(_d_lhs_dT_coef));
   sum->AddIntegrator(new Moose::MFEM::JacobianIntegrator<mfem::BoundaryMassIntegrator>(
       boundaryLFRule, _d_source_dT_coef));
   return sum;

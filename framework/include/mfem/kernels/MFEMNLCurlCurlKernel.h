@@ -38,6 +38,11 @@ protected:
   /// |curl u| dk/d|curl u| times the outer product of the unit vector in the direction of curl u
   /// with itself: the derivative of k curl u with respect to curl u, less k
   mfem::ScalarMatrixProductCoefficient _dk_dcurlu_curlu_coef;
+  mfem::IdentityMatrixCoefficient _identity_coef;
+  /// k I
+  mfem::ScalarMatrixProductCoefficient _k_identity_coef;
+  /// Derivative of the flux k curl u with respect to curl u
+  mfem::MatrixSumCoefficient _dflux_dcurlu_coef;
   /// Derivatives (dk/dc_i) curl u of the flux with respect to each coupled variable c_i
   std::map<std::string, mfem::ScalarVectorProductCoefficient> _dk_dcoupled_curlu_coefs;
 };

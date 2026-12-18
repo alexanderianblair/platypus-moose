@@ -31,8 +31,8 @@ public:
   virtual mfem::LinearFormIntegrator * createNLLFIntegrator() override;
   /// Create the integrator of the term (h(T) T, T') on the LHS. Ownership managed by the caller.
   virtual mfem::BilinearFormIntegrator * createNLBFIntegrator() override;
-  /// Create the integrator of the derivatives of h and T_inf with respect to T, if either is given.
-  /// Ownership managed by the caller.
+  /// Create the integrator of the derivative of the LHS minus the RHS with respect to T, if the
+  /// derivative of h or T_inf is given. Ownership managed by the caller.
   virtual mfem::BilinearFormIntegrator *
   createNLJacobianIntegrator(const std::string & jacobian_var_name) override;
 
@@ -57,6 +57,8 @@ protected:
   mfem::ProductCoefficient _heat_transfer_d_T_inf_dT_coef;
   /// The derivative of the source -(h(T) T_inf(T))' = -(dh/dT) T_inf - h dT_inf/dT
   mfem::SumCoefficient _d_source_dT_coef;
+  /// The derivative of the LHS (h(T) T)' = h + (dh/dT) T
+  mfem::SumCoefficient _d_lhs_dT_coef;
 };
 
 #endif
