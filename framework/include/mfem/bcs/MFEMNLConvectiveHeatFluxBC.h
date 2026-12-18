@@ -28,13 +28,13 @@ public:
 
   /// Create the integrator of the source (h(T) T_inf(T), T') on the RHS. Ownership managed by the
   /// caller.
-  virtual mfem::LinearFormIntegrator * createNLLFIntegrator() override;
+  virtual mfem::LinearFormIntegrator * createLFIntegrator() override;
   /// Create the integrator of the term (h(T) T, T') on the LHS. Ownership managed by the caller.
-  virtual mfem::BilinearFormIntegrator * createNLBFIntegrator() override;
+  virtual mfem::BilinearFormIntegrator * createBFIntegrator() override;
+  bool hasSolutionDependentCoefficients() const override { return true; }
   /// Create the integrator of the derivative of the LHS minus the RHS with respect to T, if the
   /// derivative of h or T_inf is given. Ownership managed by the caller.
-  virtual mfem::BilinearFormIntegrator *
-  createNLJacobianIntegrator(const std::string & jacobian_var_name) override;
+  virtual mfem::BilinearFormIntegrator * createJacobianIntegrator() override;
 
 protected:
   /// Heat transfer coefficient h(T).

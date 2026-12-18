@@ -22,14 +22,14 @@ namespace Moose::MFEM
  * default rule of T may not give the exact derivative of the discrete residual.
  */
 template <class T>
-class JacobianIntegrator : public T
+class CustomRuleIntegrator : public T
 {
 public:
   /// Function returning the rule the residual is evaluated with on a test element
   using RuleFunction = const mfem::IntegrationRule & (*)(const mfem::FiniteElement & test_fe);
 
   template <typename... Args>
-  JacobianIntegrator(RuleFunction residual_rule, Args &&... args)
+  CustomRuleIntegrator(RuleFunction residual_rule, Args &&... args)
     : T(std::forward<Args>(args)...), _residual_rule(residual_rule)
   {
   }

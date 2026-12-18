@@ -55,18 +55,6 @@ MFEMMixedBilinearFormKernel::getTrialVariableName() const
 mfem::BilinearFormIntegrator *
 MFEMMixedBilinearFormKernel::createBFIntegrator()
 {
-  return _solution_dependent ? nullptr : createTransposableIntegrator();
-}
-
-mfem::BilinearFormIntegrator *
-MFEMMixedBilinearFormKernel::createNLBFIntegrator()
-{
-  return _solution_dependent ? createTransposableIntegrator() : nullptr;
-}
-
-mfem::BilinearFormIntegrator *
-MFEMMixedBilinearFormKernel::createTransposableIntegrator()
-{
   return _transpose ? new mfem::TransposeIntegrator(createMBFIntegrator()) : createMBFIntegrator();
 }
 #endif

@@ -23,6 +23,8 @@ public:
 
   MFEMNLCoupledCoefficientKernel(const InputParameters & parameters);
 
+  bool hasSolutionDependentCoefficients() const override { return true; }
+
 protected:
   /// Derivatives dk/dc_i, labelled by the name of c_i
   std::map<std::string, mfem::Coefficient *> _dk_dcoupled_coefs;

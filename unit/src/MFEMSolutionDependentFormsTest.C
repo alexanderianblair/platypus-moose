@@ -53,7 +53,7 @@ public:
     return _trial_var_name;
   }
 
-  mfem::LinearFormIntegrator * createNLLFIntegrator() override
+  mfem::LinearFormIntegrator * createLFIntegrator() override
   {
     mfem::LinearFormIntegrator * integ;
     if constexpr (std::is_same_v<Base, MFEMKernel>)
@@ -64,23 +64,37 @@ public:
     return integ;
   }
 
-  mfem::BilinearFormIntegrator * createNLBFIntegrator() override { return createMass(_u_sq); }
+  mfem::BilinearFormIntegrator * createBFIntegrator() override { return createMass(_u_sq); }
 
-  mfem::BilinearFormIntegrator * createNLJacobianIntegrator(const std::string & name) override
+  bool hasSolutionDependentCoefficients() const override { return true; }
+
+  mfem::BilinearFormIntegrator * createJacobianIntegrator() override
   {
-    auto * const integ = name == "u"   ? createMass(_du_total_coef)
-                         : name == "v" ? createMass(_dv_coef)
-                                       : nullptr;
-    if (!integ || name != _trial_var_name)
+    return createDerivativeIntegrator(this->getTestVariableName());
+  }
+
+  mfem::BilinearFormIntegrator *
+  createOffDiagJacobianIntegrator(const std::string & jvar_name) override
+  {
+    return createDerivativeIntegrator(jvar_name);
+  }
+
+private:
+  /// Derivative of the residual with respect to the variable var_name
+  mfem::BilinearFormIntegrator * createDerivativeIntegrator(const std::string & var_name)
+  {
+    auto * const integ = var_name == "u"   ? createMass(_du_total_coef)
+                         : var_name == "v" ? createMass(_dv_coef)
+                                           : nullptr;
+    if (!integ || var_name != _trial_var_name)
       return integ;
     // The derivative with respect to p also includes (u^2 dp, w)
     auto * const sum = new mfem::SumIntegrator;
-    sum->AddIntegrator(createNLBFIntegrator());
+    sum->AddIntegrator(createBFIntegrator());
     sum->AddIntegrator(integ);
     return sum;
   }
 
-private:
   /// Shared by every term, so that the derivatives are exact
   static const mfem::IntegrationRule & rule()
   {

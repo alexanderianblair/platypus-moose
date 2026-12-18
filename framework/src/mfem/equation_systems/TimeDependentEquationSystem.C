@@ -167,7 +167,7 @@ TimeDependentEquationSystem::BuildNonlinearForms()
   for (const auto & [test_var_name, trial_kernels] : _td_kernels_map)
     for (const auto & [_, kernels] : *trial_kernels)
       for (auto & kernel : *kernels)
-        if (std::unique_ptr<mfem::BilinearFormIntegrator>(kernel->createNLBFIntegrator()))
+        if (kernel->hasSolutionDependentCoefficients())
           mooseError("Kernel '",
                      kernel->getMooseObject().name(),
                      "', which acts on the time derivative '",

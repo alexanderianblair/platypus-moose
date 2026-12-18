@@ -27,9 +27,10 @@ public:
 
   MFEMNLJouleHeatingKernel(const InputParameters & parameters);
 
-  virtual mfem::LinearFormIntegrator * createNLLFIntegrator() override;
+  virtual mfem::LinearFormIntegrator * createLFIntegrator() override;
+  virtual mfem::BilinearFormIntegrator * createJacobianIntegrator() override;
   virtual mfem::BilinearFormIntegrator *
-  createNLJacobianIntegrator(const std::string & jacobian_var_name) override;
+  createOffDiagJacobianIntegrator(const std::string & jvar_name) override;
 
 protected:
   /// Name of the H(curl) variable u whose curl is the current density
@@ -47,6 +48,11 @@ protected:
   mfem::ScalarVectorProductCoefficient _dheating_dcurlu_coef;
   /// Derivatives (dk/dc_i) |curl u|^2 of the heating rate with respect to each coupled variable c_i
   std::map<std::string, mfem::ProductCoefficient> _dheating_dcoupled_coefs;
+
+private:
+  /// Create the integrator of the derivative of the residual with respect to the variable var_name,
+  /// or nullptr if none is supplied. Ownership managed by the caller.
+  mfem::BilinearFormIntegrator * createDerivativeIntegrator(const std::string & var_name);
 };
 
 #endif

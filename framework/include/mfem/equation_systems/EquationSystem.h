@@ -275,8 +275,8 @@ protected:
   void AddSolutionDependentResidual(int i, mfem::Vector & residual) const;
 
   /**
-   * Add the BilinearFormIntegrators of the terms acting on the trial variable in the weak form of
-   * the test variable to a BilinearForm, or MixedBilinearForm
+   * Add the BilinearFormIntegrators of the terms with fixed coefficients acting on the trial
+   * variable in the weak form of the test variable to a BilinearForm, or MixedBilinearForm
    */
   template <class FormType>
   void ApplyBLFIntegrators(const std::string & trial_var_name,
@@ -286,8 +286,8 @@ protected:
                            std::optional<mfem::real_t> scale_factor = std::nullopt);
 
   /**
-   * Add the LinearFormIntegrators of the terms in the weak form of the supplied test variable to
-   * its linear form.
+   * Add the LinearFormIntegrators of the terms with fixed coefficients in the weak form of the
+   * supplied test variable to its linear form.
    */
   void ApplyLFIntegrators(const std::string & test_var_name,
                           std::shared_ptr<mfem::ParLinearForm> form,
@@ -416,12 +416,17 @@ EquationSystem::ApplyBLFIntegrators(const std::string & trial_var_name,
 {
   if (terms_map.Has(test_var_name) && terms_map.Get(test_var_name)->Has(trial_var_name))
     for (auto & term : terms_map.GetRef(test_var_name).GetRef(trial_var_name))
+    {
+      // Terms with solution-dependent coefficients are held in forms re-assembled at each state
+      if (term->hasSolutionDependentCoefficients())
+        continue;
       if (auto * integ = term->createBFIntegrator())
       {
         if (scale_factor.has_value())
           integ = new ScaleIntegrator(integ, scale_factor.value(), true);
         term->addIntegrator(*form, integ);
       }
+    }
 }
 
 } // namespace Moose::MFEM

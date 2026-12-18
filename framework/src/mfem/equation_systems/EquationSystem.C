@@ -753,7 +753,9 @@ EquationSystem::BuildSolutionDependentForms(const mfem::real_t scale_factor)
     const auto add_term =
         [this, i, &forms, &add_integrator, &check_no_interior_face_terms](MFEMWeakFormTerm & term)
     {
-      if (auto * const integ = term.createNLLFIntegrator())
+      if (!term.hasSolutionDependentCoefficients())
+        return;
+      if (auto * const integ = term.createLFIntegrator())
       {
         _non_linear = true;
         if (!forms.source)
@@ -762,7 +764,7 @@ EquationSystem::BuildSolutionDependentForms(const mfem::real_t scale_factor)
         check_no_interior_face_terms(term, forms.source->GetIFLFI()->Size());
       }
       bool linear_in_trial_var = false;
-      if (auto * const integ = term.createNLBFIntegrator())
+      if (auto * const integ = term.createBFIntegrator())
       {
         _non_linear = true;
         linear_in_trial_var = true;
@@ -770,11 +772,13 @@ EquationSystem::BuildSolutionDependentForms(const mfem::real_t scale_factor)
       }
       for (const auto & trial_var_name : _trial_var_names)
       {
-        auto * integ = term.createNLJacobianIntegrator(trial_var_name);
+        auto * integ = trial_var_name == term.getTestVariableName()
+                           ? term.createJacobianIntegrator()
+                           : term.createOffDiagJacobianIntegrator(trial_var_name);
         // Without derivatives of its coefficients, the derivative of a term linear in its trial
         // variable is the term with its coefficients held fixed
         if (!integ && linear_in_trial_var && trial_var_name == term.getTrialVariableName())
-          integ = term.createNLBFIntegrator();
+          integ = term.createBFIntegrator();
         if (integ)
           add_integrator(forms.jacobian, trial_var_name, term, integ);
       }
@@ -861,8 +865,10 @@ EquationSystem::ApplyLFIntegrators(const std::string & test_var_name,
 {
   if (terms_map.Has(test_var_name) && terms_map.Get(test_var_name)->Has(test_var_name))
     for (auto & term : terms_map.GetRef(test_var_name).GetRef(test_var_name))
-      if (auto * const integ = term->createLFIntegrator())
-        term->addIntegrator(*form, integ);
+      // Terms with solution-dependent coefficients are held in forms re-assembled at each state
+      if (!term->hasSolutionDependentCoefficients())
+        if (auto * const integ = term->createLFIntegrator())
+          term->addIntegrator(*form, integ);
 }
 
 void
@@ -884,8 +890,9 @@ EquationSystem::ApplyNLFIntegrators(const std::string & test_var_name,
                        test_var_name,
                        "' from trial variable '",
                        trial_var_name,
-                       "'. Use createNLBFIntegrator() and createNLJacobianIntegrator() instead of "
-                       "createNLIntegrator() to add off-diagonal nonlinear terms.");
+                       "'. Use createBFIntegrator() with hasSolutionDependentCoefficients() and "
+                       "createOffDiagJacobianIntegrator() instead of createNLIntegrator() to add "
+                       "off-diagonal nonlinear terms.");
 
           _non_linear = true;
           if (scale_factor.has_value())

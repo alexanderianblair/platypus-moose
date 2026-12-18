@@ -52,27 +52,30 @@ test variable $i$ are supplied by the following methods of `MFEMWeakFormTerm`, t
 share, each of which returns an MFEM integrator. The object that created an integrator adds it to
 each form it belongs to, on the subdomains, boundaries or faces the object acts on.
 
-| Method | Term | Evaluated | Contribution to the Jacobian |
-| - | - | - | - |
-| `createLFIntegrator()` | Source on the RHS | Once per solve | None |
-| `createBFIntegrator()` | Linear in the trial variable $j$ | Once per solve | $\mathbf{J}_{ij}$ |
-| `createNLIntegrator()` | Nonlinear in the test variable $i$ | At each iterate | $\mathbf{J}_{ii}$, from the gradient of the integrator |
-| `createNLLFIntegrator()` | Source on the RHS with solution-dependent coefficients | At each iterate | None |
-| `createNLBFIntegrator()` | Linear in the trial variable $j$ with solution-dependent coefficients | At each iterate | $\mathbf{J}_{ij}$, with its coefficients held fixed, unless replaced as below |
+| Method | Term | Contribution to the Jacobian |
+| - | - | - |
+| `createLFIntegrator()` | Source on the RHS | None, unless its coefficients depend on the solution |
+| `createBFIntegrator()` | Linear in the trial variable $j$ | $\mathbf{J}_{ij}$ |
+| `createNLIntegrator()` | Nonlinear in the test variable $i$ | $\mathbf{J}_{ii}$, from the gradient of the integrator |
 
-The remaining contributions to the Jacobian, from the derivatives of the coefficients with respect to
-any variable $k$, are supplied by `createNLJacobianIntegrator()`. Its integrator must give the
-derivative of the terms on the LHS minus those on the RHS, so has the opposite sign for sources. These
-contributions affect only the rate at which Newton's method converges, not the solution it converges
-to. They should be evaluated with the same quadrature rule as the term they are the derivative of.
-For the trial variable $j$ of `createNLBFIntegrator()`, the integrator replaces that term with its
-coefficients held fixed, so must include it, which allows the whole derivative to be assembled in one
-pass.
+The integrator of `createNLIntegrator()` is evaluated at each iterate. Those of `createLFIntegrator()`
+and `createBFIntegrator()` are assembled once per solve, unless `hasSolutionDependentCoefficients()`
+returns true, in which case they are re-assembled at each iterate. A term whose coefficients depend on
+the solution must therefore set this flag, as otherwise its coefficients would be fixed at the values
+they had before the solve. Terms that act on time derivatives and those of DG kernels cannot
+currently have solution-dependent coefficients.
 
-A term whose coefficients depend on the solution must not be supplied by `createLFIntegrator()` or
-`createBFIntegrator()`, as its coefficients would be fixed at the values they had before the solve.
-Terms that act on time derivatives and those of DG kernels cannot currently have solution-dependent
-coefficients.
+The Jacobian of terms with solution-dependent coefficients is supplied by `createJacobianIntegrator()`
+with respect to the test variable $i$, and by `createOffDiagJacobianIntegrator(jvar_name)` with
+respect to each other trial variable $j$, following the conventions of `computeQpJacobian()` and
+`computeQpOffDiagJacobian()` in MOOSE kernels. Their integrators give the derivative of the residual,
+the LHS minus the RHS, so the derivative of a source from `createLFIntegrator()` has the opposite sign
+to it. With respect to the trial variable of `createBFIntegrator()`, the Jacobian includes that term
+with its coefficients held fixed, which allows the whole derivative to be assembled in one pass; if
+the Jacobian method returns nullptr, the equation system uses that term alone. The derivatives of the
+coefficients affect only the rate at which Newton's method converges, not the solution it converges
+to. They should be evaluated with the same quadrature rule as the term they are the derivative of,
+which `Moose::MFEM::CustomRuleIntegrator` allows.
 
 The linear operator and Jacobian are merged into a single matrix unless the solver acts on each of
 their blocks separately, as [MFEMBlockPreconditioner.md] does.

@@ -11,7 +11,7 @@
 
 #include "MFEMNLJouleHeatingKernel.h"
 #include "MFEMProblem.h"
-#include "JacobianIntegrator.h"
+#include "CustomRuleIntegrator.h"
 #include "MixedScalarVectorCurlIntegrator.h"
 #include "ScaleIntegrator.h"
 
@@ -68,25 +68,37 @@ MFEMNLJouleHeatingKernel::MFEMNLJouleHeatingKernel(const InputParameters & param
 }
 
 mfem::LinearFormIntegrator *
-MFEMNLJouleHeatingKernel::createNLLFIntegrator()
+MFEMNLJouleHeatingKernel::createLFIntegrator()
 {
   return new mfem::DomainLFIntegrator(_heating_coef);
 }
 
 mfem::BilinearFormIntegrator *
-MFEMNLJouleHeatingKernel::createNLJacobianIntegrator(const std::string & jacobian_var_name)
+MFEMNLJouleHeatingKernel::createJacobianIntegrator()
+{
+  return createDerivativeIntegrator(getTestVariableName());
+}
+
+mfem::BilinearFormIntegrator *
+MFEMNLJouleHeatingKernel::createOffDiagJacobianIntegrator(const std::string & jvar_name)
+{
+  return createDerivativeIntegrator(jvar_name);
+}
+
+mfem::BilinearFormIntegrator *
+MFEMNLJouleHeatingKernel::createDerivativeIntegrator(const std::string & var_name)
 {
   using namespace Moose::MFEM;
 
   mfem::BilinearFormIntegrator * integ = nullptr;
-  if (jacobian_var_name == _curl_var_name)
+  if (var_name == _curl_var_name)
     // ((2 k + |curl u| dk/d|curl u|) curl u . curl du, v)
-    integ = new JacobianIntegrator<MixedScalarVectorCurlIntegrator>(
+    integ = new CustomRuleIntegrator<MixedScalarVectorCurlIntegrator>(
         sourceRule, _dheating_dcurlu_coef, /*transpose=*/true);
-  else if (const auto it = _dheating_dcoupled_coefs.find(jacobian_var_name);
+  else if (const auto it = _dheating_dcoupled_coefs.find(var_name);
            it != _dheating_dcoupled_coefs.end())
     // ((dk/dc) |curl u|^2 dc, v)
-    integ = new JacobianIntegrator<mfem::MixedScalarMassIntegrator>(sourceRule, it->second);
+    integ = new CustomRuleIntegrator<mfem::MixedScalarMassIntegrator>(sourceRule, it->second);
 
   // Sources enter the residual with a negative sign
   return integ ? new ScaleIntegrator(integ, -1.0, true) : nullptr;

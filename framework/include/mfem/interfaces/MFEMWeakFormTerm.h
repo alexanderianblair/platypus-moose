@@ -37,28 +37,30 @@ public:
   /// the caller.
   virtual mfem::NonlinearFormIntegrator * createNLIntegrator() { return nullptr; }
 
-  /// Create MFEM integrator to apply to the RHS of the weak form whose coefficients depend on the
-  /// solution. Unlike that of createLFIntegrator(), it is re-assembled at each nonlinear iterate.
-  /// Ownership managed by the caller.
-  virtual mfem::LinearFormIntegrator * createNLLFIntegrator() { return nullptr; }
+  /// Whether the coefficients of the integrators of createLFIntegrator() and createBFIntegrator()
+  /// depend on variables solved for in the equation system. If so, they are re-assembled at each
+  /// nonlinear iterate instead of once per solve, and their Jacobian is given by
+  /// createJacobianIntegrator() and createOffDiagJacobianIntegrator().
+  virtual bool hasSolutionDependentCoefficients() const { return false; }
 
-  /// Create MFEM integrator to apply to the LHS of the weak form that is linear in the trial variable
-  /// but whose coefficients depend on the solution. Unlike that of createBFIntegrator(), it is
-  /// re-assembled at each nonlinear iterate. Ownership managed by the caller.
-  virtual mfem::BilinearFormIntegrator * createNLBFIntegrator() { return nullptr; }
-
-  /// Create MFEM integrator for the derivative, with respect to the trial variable jacobian_var_name
-  /// of the equation system, of the LHS minus the RHS of the terms this object adds to the weak form.
-  /// This must exclude the gradient of createNLIntegrator(), which the equation system obtains
-  /// itself. For the trial variable of createNLBFIntegrator(), the integrator must include that term
-  /// with its coefficients held fixed, so that both can be assembled in one pass; if it is nullptr,
-  /// the equation system uses createNLBFIntegrator() alone. Returns nullptr if there are no other
-  /// dependencies on jacobian_var_name. Ownership managed by the caller.
+  ///@{
+  /// Create MFEM integrator of the Jacobian of the terms this object adds to the weak form, other
+  /// than the gradient of createNLIntegrator(), which the equation system obtains itself: with
+  /// respect to the test variable for createJacobianIntegrator(), and to another trial variable
+  /// jvar_name of the equation system for createOffDiagJacobianIntegrator(). Only called if
+  /// hasSolutionDependentCoefficients() is true. The Jacobian is the derivative of the residual, the
+  /// LHS minus the RHS, so the derivative of a source on the RHS has the opposite sign to its
+  /// integrator. With respect to the trial variable of createBFIntegrator(), the Jacobian includes
+  /// that term with its coefficients held fixed. Returns nullptr if no derivatives of the
+  /// coefficients with respect to the variable are supplied, in which case the equation system uses
+  /// createBFIntegrator() alone if it acts on the variable. Ownership managed by the caller.
+  virtual mfem::BilinearFormIntegrator * createJacobianIntegrator() { return nullptr; }
   virtual mfem::BilinearFormIntegrator *
-  createNLJacobianIntegrator(const std::string & /*jacobian_var_name*/)
+  createOffDiagJacobianIntegrator(const std::string & /*jvar_name*/)
   {
     return nullptr;
   }
+  ///@}
 
   /// Get name of the test variable labelling the weak form the terms are added to
   virtual const std::string & getTestVariableName() const = 0;

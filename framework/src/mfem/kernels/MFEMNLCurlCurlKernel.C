@@ -11,7 +11,7 @@
 
 #include "MFEMNLCurlCurlKernel.h"
 #include "MFEMProblem.h"
-#include "JacobianIntegrator.h"
+#include "CustomRuleIntegrator.h"
 #include "MixedScalarVectorCurlIntegrator.h"
 
 registerMooseObject("MooseApp", MFEMNLCurlCurlKernel);
@@ -72,27 +72,30 @@ MFEMNLCurlCurlKernel::MFEMNLCurlCurlKernel(const InputParameters & parameters)
 }
 
 mfem::BilinearFormIntegrator *
-MFEMNLCurlCurlKernel::createNLBFIntegrator()
+MFEMNLCurlCurlKernel::createBFIntegrator()
 {
   return new mfem::CurlCurlIntegrator(_k_coef);
 }
 
 mfem::BilinearFormIntegrator *
-MFEMNLCurlCurlKernel::createNLJacobianIntegrator(const std::string & jacobian_var_name)
+MFEMNLCurlCurlKernel::createJacobianIntegrator()
 {
   // (k curl du + |curl u| dk/d|curl u| (hat(curl u) . curl du) hat(curl u), curl v), which includes
-  // the term of createNLBFIntegrator(). With the derivative left at its default of zero, only that
+  // the term of createBFIntegrator(). With the derivative left at its default of zero, only that
   // term remains, which the equation system then adds itself.
-  if (jacobian_var_name == getTrialVariableName())
-    return isParamSetByUser("curlu_dk_dcurlu_coefficient")
-               ? new mfem::CurlCurlIntegrator(_dflux_dcurlu_coef)
-               : nullptr;
+  return isParamSetByUser("curlu_dk_dcurlu_coefficient")
+             ? new mfem::CurlCurlIntegrator(_dflux_dcurlu_coef)
+             : nullptr;
+}
 
-  const auto it = _dk_dcoupled_curlu_coefs.find(jacobian_var_name);
+mfem::BilinearFormIntegrator *
+MFEMNLCurlCurlKernel::createOffDiagJacobianIntegrator(const std::string & jvar_name)
+{
+  const auto it = _dk_dcoupled_curlu_coefs.find(jvar_name);
   if (it == _dk_dcoupled_curlu_coefs.end())
     return nullptr;
   // ((dk/dc) curl u dc, curl v)
-  return new Moose::MFEM::JacobianIntegrator<Moose::MFEM::MixedScalarVectorCurlIntegrator>(
+  return new Moose::MFEM::CustomRuleIntegrator<Moose::MFEM::MixedScalarVectorCurlIntegrator>(
       curlCurlRule, it->second, /*transpose=*/false);
 }
 

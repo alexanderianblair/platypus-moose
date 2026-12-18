@@ -26,9 +26,10 @@ and/or the `createLFIntegrator` methods to return a `BilinearFormIntegrator` and
 override `createNLIntegrator` to solve non-linear problems using [EquationSystem.md]. These methods
 are declared by `MFEMWeakFormTerm`, the interface kernels share with [MFEMIntegratedBC.md].
 
-Terms with coefficients that depend on the solution, including those that couple several variables,
-should be supplied by `createNLLFIntegrator` or `createNLBFIntegrator`, with the derivatives of their
-coefficients supplied by `createNLJacobianIntegrator`. See [EquationSystem.md] for details.
+Kernels whose coefficients depend on the solution, including those that couple several variables,
+should override `hasSolutionDependentCoefficients` to return true, and supply the Jacobian of their
+terms through `createJacobianIntegrator` and `createOffDiagJacobianIntegrator`, as in MOOSE kernels.
+See [EquationSystem.md] for details.
 
 !if-end!
 

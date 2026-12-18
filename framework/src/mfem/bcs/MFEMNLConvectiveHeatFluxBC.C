@@ -11,7 +11,7 @@
 
 #include "MFEMNLConvectiveHeatFluxBC.h"
 #include "MFEMProblem.h"
-#include "JacobianIntegrator.h"
+#include "CustomRuleIntegrator.h"
 
 registerMooseObject("MooseApp", MFEMNLConvectiveHeatFluxBC);
 
@@ -68,31 +68,30 @@ MFEMNLConvectiveHeatFluxBC::MFEMNLConvectiveHeatFluxBC(const InputParameters & p
 }
 
 mfem::LinearFormIntegrator *
-MFEMNLConvectiveHeatFluxBC::createNLLFIntegrator()
+MFEMNLConvectiveHeatFluxBC::createLFIntegrator()
 {
   return new mfem::BoundaryLFIntegrator(_heat_transfer_T_inf_coef);
 }
 
 mfem::BilinearFormIntegrator *
-MFEMNLConvectiveHeatFluxBC::createNLBFIntegrator()
+MFEMNLConvectiveHeatFluxBC::createBFIntegrator()
 {
   return new mfem::BoundaryMassIntegrator(_heat_transfer_coef);
 }
 
 mfem::BilinearFormIntegrator *
-MFEMNLConvectiveHeatFluxBC::createNLJacobianIntegrator(const std::string & jacobian_var_name)
+MFEMNLConvectiveHeatFluxBC::createJacobianIntegrator()
 {
-  // With the derivatives left at their defaults of zero, only the term of createNLBFIntegrator()
+  // With the derivatives left at their defaults of zero, only the term of createBFIntegrator()
   // remains, which the equation system then adds itself
-  if (jacobian_var_name != getTrialVariableName() ||
-      !(isParamSetByUser("d_heat_transfer_dT_coefficient") ||
+  if (!(isParamSetByUser("d_heat_transfer_dT_coefficient") ||
         isParamSetByUser("d_T_infinity_dT_coefficient")))
     return nullptr;
 
   // Each derivative is evaluated with the rule of the term it is the derivative of
   auto * const sum = new mfem::SumIntegrator;
   sum->AddIntegrator(new mfem::BoundaryMassIntegrator(_d_lhs_dT_coef));
-  sum->AddIntegrator(new Moose::MFEM::JacobianIntegrator<mfem::BoundaryMassIntegrator>(
+  sum->AddIntegrator(new Moose::MFEM::CustomRuleIntegrator<mfem::BoundaryMassIntegrator>(
       boundaryLFRule, _d_source_dT_coef));
   return sum;
 }

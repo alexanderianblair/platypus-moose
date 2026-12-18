@@ -24,9 +24,10 @@ public:
 
   MFEMNLCurlCurlKernel(const InputParameters & parameters);
 
-  virtual mfem::BilinearFormIntegrator * createNLBFIntegrator() override;
+  virtual mfem::BilinearFormIntegrator * createBFIntegrator() override;
+  virtual mfem::BilinearFormIntegrator * createJacobianIntegrator() override;
   virtual mfem::BilinearFormIntegrator *
-  createNLJacobianIntegrator(const std::string & jacobian_var_name) override;
+  createOffDiagJacobianIntegrator(const std::string & jvar_name) override;
 
 protected:
   mfem::Coefficient & _k_coef;

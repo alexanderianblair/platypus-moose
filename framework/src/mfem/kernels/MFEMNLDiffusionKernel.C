@@ -11,7 +11,7 @@
 
 #include "MFEMNLDiffusionKernel.h"
 #include "MFEMProblem.h"
-#include "JacobianIntegrator.h"
+#include "CustomRuleIntegrator.h"
 #include "ScaleIntegrator.h"
 
 registerMooseObject("MooseApp", MFEMNLDiffusionKernel);
@@ -23,6 +23,19 @@ const mfem::IntegrationRule &
 diffusionRule(const mfem::FiniteElement & fe)
 {
   return mfem::DiffusionIntegrator::GetRule(fe, fe);
+}
+
+/// Integrator of ((dk/dc) grad u dc, grad v), the derivative of (k grad u, grad v) with respect to
+/// a scalar c that k depends on, given the coefficient (dk/dc) grad u
+mfem::BilinearFormIntegrator *
+diffusivityDerivativeIntegrator(mfem::VectorCoefficient & dk_dc_grad_trial_coef)
+{
+  // mfem::MixedScalarWeakDivergenceIntegrator includes a negative sign
+  return new Moose::MFEM::ScaleIntegrator(
+      new Moose::MFEM::CustomRuleIntegrator<mfem::MixedScalarWeakDivergenceIntegrator>(
+          diffusionRule, dk_dc_grad_trial_coef),
+      -1.0,
+      true);
 }
 }
 
@@ -47,7 +60,8 @@ MFEMNLDiffusionKernel::validParams()
 MFEMNLDiffusionKernel::MFEMNLDiffusionKernel(const InputParameters & parameters)
   : MFEMNLCoupledCoefficientKernel(parameters),
     _k_coef(getScalarCoefficient("k_coefficient")),
-    _grad_trial_coef(getMFEMProblem().getGridFunction(getTrialVariableName()).get())
+    _grad_trial_coef(getMFEMProblem().getGridFunction(getTrialVariableName()).get()),
+    _dk_du_grad_trial_coef(getScalarCoefficient("dk_du_coefficient"), _grad_trial_coef)
 {
   if (_dk_dcoupled_coefs.count(getTrialVariableName()))
     paramError(
@@ -57,39 +71,35 @@ MFEMNLDiffusionKernel::MFEMNLDiffusionKernel(const InputParameters & parameters)
   for (const auto & [coupled_var_name, dk_dcoupled_coef] : _dk_dcoupled_coefs)
     _dk_dcoupled_grad_trial_coefs.try_emplace(
         coupled_var_name, *dk_dcoupled_coef, _grad_trial_coef);
-  // A derivative left at its default of zero adds nothing to the Jacobian
-  if (isParamSetByUser("dk_du_coefficient"))
-    _dk_dcoupled_grad_trial_coefs.try_emplace(
-        getTrialVariableName(), getScalarCoefficient("dk_du_coefficient"), _grad_trial_coef);
 }
 
 mfem::BilinearFormIntegrator *
-MFEMNLDiffusionKernel::createNLBFIntegrator()
+MFEMNLDiffusionKernel::createBFIntegrator()
 {
   return new mfem::DiffusionIntegrator(_k_coef);
 }
 
 mfem::BilinearFormIntegrator *
-MFEMNLDiffusionKernel::createNLJacobianIntegrator(const std::string & jacobian_var_name)
+MFEMNLDiffusionKernel::createJacobianIntegrator()
 {
-  const auto it = _dk_dcoupled_grad_trial_coefs.find(jacobian_var_name);
-  if (it == _dk_dcoupled_grad_trial_coefs.end())
+  // With the derivative left at its default of zero, only the term of createBFIntegrator()
+  // remains, which the equation system then adds itself
+  if (!isParamSetByUser("dk_du_coefficient"))
     return nullptr;
-  // ((dk/dc) grad u dc, grad v), where c is u or a coupled variable.
-  // mfem::MixedScalarWeakDivergenceIntegrator includes a negative sign.
-  auto * const dk_dc_integ = new Moose::MFEM::ScaleIntegrator(
-      new Moose::MFEM::JacobianIntegrator<mfem::MixedScalarWeakDivergenceIntegrator>(diffusionRule,
-                                                                                     it->second),
-      -1.0,
-      true);
-  if (jacobian_var_name != getTrialVariableName())
-    return dk_dc_integ;
 
-  // The derivative with respect to u also includes (k grad du, grad v)
+  // (k grad du + (dk/du) grad u du, grad v)
   auto * const sum = new mfem::SumIntegrator;
-  sum->AddIntegrator(createNLBFIntegrator());
-  sum->AddIntegrator(dk_dc_integ);
+  sum->AddIntegrator(createBFIntegrator());
+  sum->AddIntegrator(diffusivityDerivativeIntegrator(_dk_du_grad_trial_coef));
   return sum;
+}
+
+mfem::BilinearFormIntegrator *
+MFEMNLDiffusionKernel::createOffDiagJacobianIntegrator(const std::string & jvar_name)
+{
+  const auto it = _dk_dcoupled_grad_trial_coefs.find(jvar_name);
+  return it == _dk_dcoupled_grad_trial_coefs.end() ? nullptr
+                                                   : diffusivityDerivativeIntegrator(it->second);
 }
 
 #endif
